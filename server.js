@@ -1,11 +1,11 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes, randomInt, createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Match } from './game.js';
-import { CAPACITY, DEFAULT_SETTINGS, validSettings } from './public/rules.js';
+import { CAPACITY, DEFAULT_SETTINGS, validSettings, MAPS, dealRoles } from './public/rules.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomCode = () => Array.from({length:6}, () => alphabet[randomInt(alphabet.length)]).join('');
@@ -24,12 +24,22 @@ function staticSite() {
     const data = readFileSync(new URL(file, import.meta.url));
     assets.set('/' + name, {data, type:types[extname(name)]});
   }
-  for (const name of ['index.html','style.css','app.js','motion.js','rules.js','meadow.webp','icon.svg','view.js','icons.js','sound.js'])
+  for (const name of ['index.html','style.css','app.js','solo.js','scenery.js','motion.js','rules.js','meadow.webp','icon.svg','view.js','icons.js','sound.js'])
     load(name, 'public/' + name);
   for (const name of ['three.module.js','three.core.js'])
     load(name, 'node_modules/three/build/' + name);
   for (const [face, w] of [['lilita-one',400],['fredoka',600],['nunito',800]])
     load(face + '.woff2', 'node_modules/@fontsource/' + face + '/files/' + face + '-latin-' + w + '-normal.woff2');
+  load('game.js','game.js');
+  // The same simulation module resolves this relative import in Node and the browser.
+  assets.set('/public/rules.js',assets.get('/rules.js'));
+  const worker=readFileSync(new URL('public/sw.js',import.meta.url),'utf8');
+  const hash=createHash('sha256').update(worker);
+  for(const [name,asset] of assets) hash.update(name).update(asset.data);
+  const manifest=JSON.stringify([...assets.keys()]);
+  const version=hash.digest('hex').slice(0,16);
+  const data=Buffer.from(`const version='flockfall-${version}', files=${manifest};\n`+worker);
+  assets.set('/sw.js',{data,type:types['.js']});
   return (req, res) => {
     const path = req.url.split('?')[0];
     if (path === '/health') return res.end('ok');
@@ -45,12 +55,7 @@ function staticSite() {
 
 // Draw without replacement so the extra player in an odd group joins the wolves.
 export function deal(players) {
-  const deck = [...players];
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1);
-    [deck[i],deck[j]] = [deck[j],deck[i]];
-  }
-  return deck.map((p,i) => ({id:p.id, bot:p.bot, role:i < Math.floor(deck.length/2) ? 'shepherd' : 'wolf'}));
+  return dealRoles(players, randomInt);
 }
 
 export function makeServer() {
@@ -62,7 +67,7 @@ export function makeServer() {
     const list = [];
     for (const r of rooms.values()) {
       if (!r.private && r.phase === 'lobby' && r.players.length < CAPACITY && r.players[0]?.ws) {
-        list.push({code:r.code, host:r.players[0].name, count:r.players.length, round:r.settings.round});
+        list.push({code:r.code, host:r.players[0].name, map:r.map, count:r.players.length, round:r.settings.round});
       }
     }
     send(ws, {type:'rooms', list});
@@ -77,7 +82,7 @@ export function makeServer() {
     const members = r.players.map(p => ({id:p.id, name:p.name, offline:!p.ws}));
     for (const p of r.players) {
       const role = r.match?.characters.get(p.id)?.type;
-      send(p.ws, {type:'room', code:r.code, private:r.private, phase:r.phase,
+      send(p.ws, {type:'room', code:r.code, private:r.private, phase:r.phase, map:r.map,
         practice:r.practice, members, role, settings:r.settings, result:r.result});
     }
     refresh();
@@ -119,7 +124,7 @@ export function makeServer() {
         r.result = msg;
         update(r);
       } else broadcast(r, msg);
-    }, r.settings);
+    }, r.settings, r.map);
     update(r);
   }
   function handle(ws, m) {
@@ -142,7 +147,7 @@ export function makeServer() {
         if (rooms.size >= 250) return error('The meadow is full. Try again soon.');
         let code = randomCode();
         while (rooms.has(code)) code = randomCode();
-        r = {code, private:m.private !== false, phase:'lobby', players:[], settings:DEFAULT_SETTINGS};
+        r = {code, private:m.private !== false, phase:'lobby', players:[], settings:DEFAULT_SETTINGS, map:'meadow'};
         rooms.set(code, r);
       } else {
         r = rooms.get(typeof m.code === 'string' ? m.code.toUpperCase().trim() : '');
@@ -156,6 +161,13 @@ export function makeServer() {
     }
     const r = p.room, host = r.players[0] === p;
     if (m.type === 'leave') return exit(p);
+    if (m.type === 'map') {
+      if (!host) return error('Only the host can choose a map.');
+      if (r.phase !== 'lobby') return error('Return to the lobby to change maps.');
+      if (typeof m.map!=='string' || !Object.hasOwn(MAPS,m.map)) return error('Unknown map.');
+      r.map=m.map;
+      return update(r);
+    }
     if (m.type === 'settings') {
       if (!host) return error('Only the host can change round settings.');
       if (r.phase !== 'lobby') return error('Return to the lobby to change round settings.');

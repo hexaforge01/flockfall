@@ -1,6 +1,23 @@
 # Flockfall
 
-A 3D game of hidden wolves and watchful shepherds for 2–8 friends on desktop browsers. One player can also practice against a bot. No player accounts are required.
+A 3D game of hidden wolves and watchful shepherds for 2–8 friends on desktop browsers. Play offline with 1–7 bots, or practice against a single bot in an online room. No player accounts are required.
+
+## Play offline
+
+Open [Flockfall](https://flockfall.onrender.com/) while connected and wait for **Offline ready**. After that, you can open the same address in the same browser profile with no connection. Clearing site data removes the downloaded game. An offline match runs in the tab and ends if you close it.
+
+Select **Play Offline**, choose a map, use **−** or **+** to pick 1–7 bots, and choose **Easy**, **Normal**, or **Hard**. You and the bots draw roles automatically, separately from the flock of ordinary sheep. Difficulty changes the pace of the hunt, how often wolves mimic sheep and how reliably shepherds act on clues. You can also change the round duration and cooldowns. Press **Esc** to pause offline. Online rounds continue while the menu is open.
+
+## Maps
+
+| Map | Terrain |
+| --- | --- |
+| Meadow | Open grass with a clear view of the whole flock |
+| Winter | Snow-covered boulders among ice patches and pines |
+| Farm | Hay bales, a barn and rows of crops |
+| Moon | Crystal outcrops, craters and a lunar landing site |
+
+Choose a map before each game. The online host controls the selection. Everyone in the lobby can see it, and public rooms list their current map. Boulders, hay bales and crystals block movement. Ice and craters are decorative.
 
 ## Play together
 
@@ -54,7 +71,9 @@ Rooms live in one server process. A disconnected player has 30 seconds to return
 ## Project
 
 - `server.js` handles hosting, lobby membership, random roles and reconnections.
-- `game.js` runs the simulation and sends a separate view of the match to each player.
+- `game.js` runs the shared simulation and creates a separate view of the match for each player.
+- `public/solo.js` runs the simulation locally. `public/sw.js` caches game files for offline use on HTTPS or localhost.
+- `public/scenery.js` builds the three new 3D environments.
 - `public/view.js` draws the animated meadow and characters using Three.js. Slow devices reuse cached views of the same 3D models.
 - `public/motion.js` predicts local movement between server updates and smooths the rest of the flock. The server decides the final positions and action results.
 - `public/rules.js` contains game balance settings.

@@ -1,7 +1,12 @@
-import { randomBytes } from 'node:crypto';
-import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED, move } from './public/rules.js';
+import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED, move, MAPS, clearRocks } from './public/rules.js';
 
-const id = () => randomBytes(6).toString('hex');
+// The offline client runs the same simulation as a multiplayer room.
+const id = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n=>n.toString(16).padStart(2,'0')).join('');
+export const AI = {
+  easy:   {firstBite:10, wait:4, hunt:2.1, mimic:.47, call:10, callGap:22, aim:22, accuracy:.43, patrol:1.45},
+  normal: {firstBite: 6, wait:1, hunt:2.7, mimic:.82, call: 6, callGap:16, aim:15, accuracy:.76, patrol:1.8},
+  hard:   {firstBite: 3, wait:0, hunt:3.3, mimic:1,   call: 3, callGap:11, aim: 9, accuracy:1,   patrol:2.4}
+};
 const random = (r) => (2 * Math.random() - 1) * r;
 const pick = items => items[Math.floor(Math.random() * items.length)];
 const limit = (n, max) => Math.min(max, Math.max(-max, n));
@@ -13,6 +18,19 @@ const towards = (a, b) => ({ x: b.x - a.x, z: b.z - a.z });
 
 function walk(a, dest, speed, dt) {
   const d = towards(a, dest);
+  // Slide around the near edge of scenery instead of walking into its center.
+  for (const [x,z,r] of a.rocks??[]) {
+    const dx=x-a.x, dz=z-a.z, dist=Math.hypot(dx,dz);
+    const forward=dx*d.x+dz*d.z;
+    if(dist>r+1.15 || forward<=0) continue;
+    const side=dx*d.z-dz*d.x;
+    if(Math.abs(side)<(r+.47)*Math.hypot(d.x,d.z)) {
+      const sign=side<0?-1:1;
+      d.x=-sign*dz;
+      d.z=sign*dx;
+      break;
+    }
+  }
   move(a, d.x, d.z, Math.min(speed, Math.hypot(d.x, d.z) / dt), dt);
 }
 
@@ -26,7 +44,10 @@ function unit(type, at, owner) {
 }
 
 export class Match {
-  constructor(players, emit, settings = DEFAULT_SETTINGS) {
+  constructor(players, emit, settings = DEFAULT_SETTINGS, map='meadow', difficulty='normal') {
+    this.map=map;
+    this.rocks=MAPS[map].rocks;
+    this.ai=AI[difficulty];
     this.emit = emit;
     this.settings = Object.freeze({...settings});
     this.time = -COUNTDOWN;
@@ -40,9 +61,9 @@ export class Match {
     const count = 12 + 2 * (wolves - 1);
     const spots = [];
     for (let i = 0; i < count + wolves; i++) {
-      let spot = point();
+      let spot = this.point();
       for (let n = 0; n < 80 && (Math.hypot(spot.x, spot.z) < 2 ||
-        spots.some(s => distance(s, spot) < 1.75)); n++) spot = point();
+        spots.some(s => distance(s, spot) < 1.75)); n++) spot = this.point();
       spots.push(spot);
     }
     let index = 0;
@@ -50,19 +71,29 @@ export class Match {
       const loc = p.role === 'wolf' ? spots.pop() : {x: (index++ - (shepherds - 1)/2) * 1.7, z: 0};
       const avatar = unit(p.role, loc, p.id);
       avatar.bot = p.bot;
+      if (p.bot) {
+        avatar.nextBite=this.ai.firstBite+Math.random()*2;
+        avatar.mimic=true;
+      }
       avatar.angle = p.role === 'shepherd' ? .25 : avatar.angle;
       this.characters.set(p.id, avatar);
       this.units.push(avatar);
     }
     for (const spot of spots) this.units.push(unit('sheep', spot));
+    for(const a of this.units) a.rocks=this.rocks;
     // The public list, spawn positions, coats and IDs must never encode wolf identity.
     for (let i = this.units.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [this.units[i], this.units[j]] = [this.units[j], this.units[i]];
     }
-    this.nextCall = 6;
-    this.nextShot = 18;
-    this.nextDog = 25;
+    this.nextCall=this.ai.call;
+    this.nextShot=this.ai.aim;
+    this.useDog=false;
+    this.shooter=0;
+  }
+
+  point() {
+    return clearRocks({...point(),rocks:this.rocks});
   }
 
   living(type) {
@@ -134,6 +165,7 @@ export class Match {
         this.call = {action, source: a, until: this.time + Math.min(5, this.settings[action])};
         if (action === 'dog') {
           this.dog = unit('dog', {x: a.x, z: a.z + .45});
+          this.dog.rocks=this.rocks;
           this.dog.target = pick(this.living('sheep'));
         }
         for (const b of this.living()) {
@@ -141,6 +173,7 @@ export class Match {
           b.rest = 0;
           b.delay = this.time + Math.random() * .55;
           b.offset = {x: random(2), z: random(2)};
+          if (b.bot && b.type==='wolf') b.mimic=Math.random()<this.ai.mimic;
         }
         this.emit({type:'effect', action, x:a.x, z:a.z});
       } else if (action === 'shoot') {
@@ -164,10 +197,10 @@ export class Match {
   }
 
   roam(a, dt) {
-    if (this.call && this.time >= a.delay) {
+    if (this.call && a.mimic!==false && this.time >= a.delay) {
       const {source, action} = this.call;
       if (action === 'whistle') {
-        const goal = {x:source.x + a.offset.x, z:source.z + a.offset.z};
+        const goal = clearRocks({x:source.x + a.offset.x, z:source.z + a.offset.z,rocks:this.rocks});
         if (distance(a, goal) > .22) walk(a, goal, SPEED.wolf, dt);
       } else {
         const d = towards(this.dog, a);
@@ -180,37 +213,45 @@ export class Match {
         a.rest = .4 + Math.random() * 2.5;
       }
     } else if ((a.rest -= dt) <= 0) {
-      a.dest = {x:limit(a.x + random(4), FIELD.x), z:limit(a.z + random(3), FIELD.z)};
+      a.dest = clearRocks({x:limit(a.x + random(4), FIELD.x), z:limit(a.z + random(3), FIELD.z), rocks:this.rocks});
       a.speed = 1.2 + Math.random() * 1.75;
     }
   }
 
   bot(a, dt) {
-    if (a.type === 'wolf') {
-      if (this.call || this.time < a.cooldown.eat - 2 || this.time < 5) return this.roam(a, dt);
-      const target = this.living('sheep').sort(byDistance(a))[0];
-      if (!target) return;
-      if (distance(a, target) > 1.15) walk(a, target, 2.6, dt);
-      this.action(a.owner, 'eat');
-    } else {
-      if (!a.dest || distance(a, a.dest) < .2) a.dest = point();
-      walk(a, a.dest, 1.7, dt);
-      if (this.time >= this.nextDog && !this.call) {
-        this.action(a.owner, 'dog');
-        this.nextDog = a.cooldown.dog;
-      } else if (this.time >= this.nextCall && !this.call) {
-        this.action(a.owner, 'whistle');
-        this.nextCall = Math.max(a.cooldown.whistle, this.time + 16);
-      }
-      if (this.time >= this.nextShot) {
-        // The practice shepherd suspects animals ignoring its call and sheep near a disappearance.
-        const flock = this.living().filter(b => b.type !== 'shepherd');
-        const target = flock.sort((b, c) => (c.suspicion || 0) - (b.suspicion || 0))[0];
-        if (target) this.action(a.owner, 'shoot', target.id);
-        this.nextShot = Math.max(a.cooldown.shoot, this.time + 15);
-        for (const b of flock) b.suspicion = 0;
+    const ai=this.ai;
+    if (a.type==='wolf') {
+      if ((this.call && a.mimic) || this.time<a.nextBite) return this.roam(a,dt);
+      const prey=this.living('sheep').sort(byDistance(a))[0];
+      if (!prey) return;
+      if (distance(a,prey)>BITE_RANGE) return walk(a,prey,ai.hunt,dt);
+      this.action(a.owner,'eat');
+      a.nextBite=a.cooldown.eat+ai.wait+Math.random()*.75;
+      return;
+    }
+    if (!a.dest || distance(a,a.dest)<.2) a.dest=this.point();
+    walk(a,a.dest,ai.patrol,dt);
+    if (this.time>=this.nextCall && !this.call) {
+      const call=this.useDog?'dog':'whistle';
+      if (a.cooldown[call]<=this.time) {
+        this.action(a.owner,call);
+        this.nextCall=this.time+ai.callGap;
+        this.useDog=!this.useDog;
       }
     }
+    if (this.time<this.nextShot || a.cooldown.shoot>this.time) return;
+    // Stagger the team's shots. A bot sees evidence around a disappearance
+    // and missed calls, never the hidden identities of its targets.
+    const hunters=this.living('shepherd').filter(b=>b.bot);
+    if (hunters[this.shooter%hunters.length]!==a) return;
+    const flock=this.living().filter(b=>b.type!=='shepherd');
+    if(!flock.length) return;
+    const best=Math.max(...flock.map(b=>b.suspicion||0));
+    const pool=Math.random()<ai.accuracy ? flock.filter(b=>(b.suspicion||0)===best) : flock;
+    this.action(a.owner,'shoot',pick(pool).id);
+    this.shooter++;
+    this.nextShot=this.time+ai.aim/Math.sqrt(hunters.length);
+    for(const b of flock) b.suspicion=(b.suspicion||0)*.45;
   }
 
   tick(dt) {
@@ -223,7 +264,7 @@ export class Match {
     // Resolve survival before a bot or any other action can change the result.
     if (this.time >= this.settings.round) return this.check();
     if (this.call && this.time >= this.call.until) {
-      if (this.call.source.bot) {
+      if (this.units.some(a=>a.bot && a.type==='shepherd')) {
         for (const b of this.living()) {
           const far = distance(b, this.dog || this.call.source) > (this.dog ? 3 : 4);
           if (far !== !!this.dog) b.suspicion = (b.suspicion || 0) + 3;
@@ -261,6 +302,7 @@ export class Match {
         b.z = limit(b.z - z * (1 - share), FIELD.z);
       }
     }
+    if(this.rocks.length) for(const a of all) clearRocks(a);
   }
 
   snapshot(player) {
@@ -270,7 +312,7 @@ export class Match {
     const all = this.living();
     if (this.dog) all.push(this.dog);
     return {
-      type:'frame', time:round(this.time), secondsLeft:Math.ceil(this.settings.round - Math.max(0, this.time)),
+      type:'frame', map:this.map, time:round(this.time), secondsLeft:Math.ceil(this.settings.round - Math.max(0, this.time)),
       you:you.id, ack:you.ack, heldMs:Math.max(0,Math.round((this.time-you.since)*1000)),
       sheep:this.living('sheep').length,
       wolves:this.living('wolf').length, call:this.call?.action, remaining,
