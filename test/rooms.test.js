@@ -141,3 +141,36 @@ test('only the lobby host may save valid settings and they persist for the room'
   assert.ok(practice.practice);
   assert.deepEqual(practice.settings,defaults);
 });
+
+test('only the host can switch the map, shared by the directory, game and rematch',async t=>{
+  const connect=await setup(t);
+  const host=await connect(), guest=await connect(), other=await connect();
+  host.send('create',{private:false});
+  const {map,code}=await host.next('room');
+  assert.equal(map,'meadow');
+  guest.send('join',{code});
+  await guest.next('room');
+  other.send('browse',{active:true});
+  guest.send('map',{map:'farm'});
+  assert.match((await guest.next('error')).message,/host/);
+  for(const invalid of ['bogus','constructor', ['moon']]) {
+    host.send('map',{map:invalid});
+    assert.match((await host.next('error')).message,/Unknown/);
+  }
+  for(const selected of ['winter','farm','moon']) {
+    host.send('map',{map:selected});
+    await other.next('rooms',r=>r.list[0]?.map===selected);
+    for(const c of [host,guest]) await c.next('room',r=>r.map===selected);
+  }
+  host.send('start');
+  for(const c of [host,guest]) {
+    assert.equal((await c.next('room',r=>r.phase==='play')).map,'moon');
+    assert.equal((await c.next('frame')).map,'moon');
+  }
+  host.send('map',{map:'farm'});
+  assert.match((await host.next('error')).message,/lobby/);
+  guest.send('leave');
+  await host.next('room',r=>r.phase==='end');
+  host.send('again');
+  await host.next('room',r=>r.phase==='lobby' && r.map==='moon');
+});
