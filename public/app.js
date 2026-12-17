@@ -1,5 +1,5 @@
 import { title, icon } from './icons.js';
-import { CAPACITY } from './rules.js';
+import { CAPACITY, DELAY, ROUND_SECONDS } from './rules.js';
 import * as audio from './sound.js';
 
 const $ = selector => document.querySelector(selector);
@@ -107,7 +107,7 @@ function connect(){
       previousPhase=m.phase;
     } else if(m.type==='frame') {
       frame=m;
-      if(m.time<0) announce(room.role==='wolf'?'You’re a wolf! Blend in and eat the flock.':'You’re a shepherd! Find the hidden wolves.',1.4);
+      if(m.time<0) announce(room.role==='wolf'?'Eat the flock or survive until time runs out!':'Find every wolf before time runs out!',1.4);
       if (playing()) { view?.update(m); updateHud(); }
     } else if(m.type==='effect') {
       audio.play(m.action);
@@ -192,7 +192,7 @@ function lobby() {
     <button class="codebox" data-action="copy" title="Copy room code"><span>Room code</span><b id="roomcode">${room.code}</b>${icon('copy')}</button>
     <div class="split">${icon('shepherd')}${Math.max(1,Math.floor(group.length/2))} ${group.length>=4?'shepherds':'shepherd'}
     <i></i>${icon('wolf')}${Math.ceil(group.length/2)} ${group.length>2?'wolves':'wolf'}</div>
-    <p>Roles are drawn in secret each round.</p>
+    <p>${format(ROUND_SECONDS)} per round · Roles are drawn in secret.</p>
     <h3>Players · ${group.length}/${CAPACITY}</h3>
     <div class="list">${group.map((p,i)=>`<div class="item ${p.id===me?'self':''}">
     ${icon('sheep')}<strong>${escaped(p.name)}${p.id===me?' (you)':''}</strong>
@@ -204,9 +204,9 @@ function lobby() {
 function help(){
   modal('help','How to Play',`
    <p style="margin-bottom:14px">Roles are random. Half the players are shepherds, rounded down. Everyone else is a wolf disguised among computer-controlled sheep.</p>
-   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Click a sheep to shoot. Catch every disguised wolf to win. A wrong shot costs a sheep and a 9-second reload.</p>
-   <p class="footnote"><kbd>Q</kbd> Whistle to gather the flock. <kbd>F</kbd> Call the dog to scatter it once every 15 minutes. Look for sheep that react differently.</p></div>
-   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>You look like a sheep. Follow whistles and run from the dog yourself. Get close and press <kbd>E</kbd> to eat one sheep. When the flock is gone, wolves win.</p></div>
+   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before the ${ROUND_SECONDS/60}-minute timer runs out. Click to shoot. A wrong shot costs a sheep and a 9-second reload.</p>
+   <p class="footnote"><kbd>Q</kbd> Whistle to gather the flock. <kbd>F</kbd> Call the dog to scatter it every ${DELAY.dog} seconds. Watch for sheep that react differently.</p></div>
+   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and press <kbd>E</kbd> to eat a sheep. Wolves win if they eat the whole flock or at least one wolf survives until time runs out.</p></div>
    <p class="footnote">Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys. The gold marker is you. Press <kbd>Esc</kbd> for the menu.</p>
    <div class="actions">${button('Got it','close','yellow','check')}</div>`);
 }
@@ -218,6 +218,7 @@ function gameMenu(){
 }
 function result(){
   const {winner,reason,time,sheep}=room.result;
+  if ($('#timeLeft') && time >= ROUND_SECONDS) $('#timeLeft').textContent='0:00';
   modal('end',winner==='wolf'?'Wolves Win!':'Shepherds Win!',`
    <div class="subpanel center"><h3 style="justify-content:center">${icon(winner)}${winner===room.role?'Victory!':'Defeat'}</h3>
    <p>${escaped(reason)}</p><p class="footnote">${format(time)} played · ${sheep} sheep left</p></div>
@@ -244,7 +245,7 @@ function beginField() {
     ${icon(key)}<span data-text="${label}">${label}</span>${shortcut?'<kbd>'+shortcut+'</kbd>':''}</button>`;
   $('#hud').innerHTML = `<div class="stats"><span class="job">${icon(room.role)}${cap(room.role)}</span>
     <span>${icon('sheep')}<b id="sheep">–</b> ${icon('wolf')}<b id="wolves">–</b></span>
-    <span>${icon('clock')}<b id="elapsed">0:00</b></span></div>
+    <span class="round-clock" role="timer" aria-label="Time left" title="Wolves win if any survive until zero">${icon('clock')}<b id="timeLeft">${format(ROUND_SECONDS)}</b></span></div>
     <div class="controls"><span class="hint"><kbd>W A S D</kbd> Move</span>${wolf?
       skill('eat','Eat sheep','E','yellow'):
       skill('whistle','Whistle','Q','blue')+skill('dog','Call dog','F','')+
@@ -264,7 +265,9 @@ function endField() {
 function updateHud() {
   $('#sheep').textContent=frame.sheep;
   $('#wolves').textContent=frame.wolves;
-  $('#elapsed').textContent=format(Math.max(0,frame.time));
+  const remaining=frame.secondsLeft ?? Math.ceil(ROUND_SECONDS-Math.max(0,frame.time));
+  $('#timeLeft').textContent=format(remaining);
+  $('.round-clock').classList.toggle('urgent',remaining<=15);
   const tick = Math.ceil(-frame.time);
   if(tick>0 && previousTick!==tick) audio.play('tick');
   previousTick=tick;

@@ -102,6 +102,8 @@ kbd{font:800 .9em Nunito;display:inline-flex;align-items:center;justify-content:
 .stats>span,.controls .hint{display:flex;align-items:center;gap:.4em;background:#fffae8f5;border:2.5px solid var(--line);border-radius:1em;box-shadow:0 .17em #402b32bd;padding:.4em .85em;height:2.68em}
 .stats svg,.stats img{width:1.72em;height:1.72em}
 .stats .job{background:#ffda58}
+.stats .round-clock{font-variant-numeric:tabular-nums;transition:background .25s,color .25s}
+.stats .round-clock.urgent{background:#ffc5a4;color:#8a221c}
 .controls{left:50%;transform:translateX(-50%);bottom:3.1vh;white-space:nowrap}
 .controls .hint{font-size:.88em;gap:.38em}
 .controls .chunk{font:600 1em Fredoka;height:2.88em;padding:0 .9em;min-width:7em;margin:0;gap:.5em}
