@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../game.js';
 import { deal } from '../server.js';
-import { CAPACITY, DELAY } from '../public/rules.js';
+import { CAPACITY, COUNTDOWN, DELAY, ROUND_SECONDS } from '../public/rules.js';
 
 const setup = (roles=['shepherd','wolf']) => {
   const game=new Match(roles.map((role,id)=>({role,id})),()=>{});
@@ -22,7 +22,7 @@ test('every room size deals half the players as shepherds, rounded down',()=>{
   }
 });
 
-test('dogs scatter the flock, have a 900-second cooldown and do not move wolves',()=>{
+test('dogs scatter the flock, have a 15-second cooldown and do not move wolves',()=>{
   const game=setup();
   const wolf=game.characters.get(1);
   const sheep=game.living('sheep')[0];
@@ -30,17 +30,60 @@ test('dogs scatter the flock, have a 900-second cooldown and do not move wolves'
   Object.assign(wolf,{x:-9,z:2});
   for(const s of game.living('sheep').slice(1)) Object.assign(s,{x:-4,z:0});
   game.action(0,'dog');
-  assert.equal(game.snapshot(0).remaining.dog,900);
+  assert.equal(game.snapshot(0).remaining.dog,15);
   sheep.offset={x:0,z:0};
   sheep.delay=0;
   game.tick(.05);
   assert.ok(sheep.x>2);
   assert.equal(wolf.x,-9);
-  game.time=899;game.tick(.05);
+  game.time=14.99;game.tick(.009);
+  assert.equal(game.snapshot(0).remaining.dog,1);
   game.action(0,'dog');
   assert.equal(game.dog,null);
-  game.time=900;game.action(0,'dog');
+  game.time=15;game.action(0,'dog');
   assert.ok(game.dog);
+  assert.equal(game.snapshot(0).remaining.dog,15);
+});
+
+test('both teams get five full minutes, separate from the opening countdown',()=>{
+  const game=new Match([{id:0,role:'shepherd'},{id:1,role:'wolf'}],()=>{});
+  assert.equal(ROUND_SECONDS,300);
+  assert.equal(game.snapshot(0).secondsLeft,300);
+  game.tick(COUNTDOWN);
+  assert.equal(game.snapshot(1).secondsLeft,300);
+  game.tick(1);
+  assert.equal(game.snapshot(0).secondsLeft,299);
+  assert.equal(game.snapshot(1).secondsLeft,299);
+  assert.equal(game.winner,null);
+});
+
+test('one surviving wolf wins at zero, even with real sheep left',()=>{
+  const game=setup(['shepherd','wolf','wolf']);
+  const results=[];
+  game.emit=msg=>{if(msg.type==='end') results.push(msg);};
+  const [one,two]=game.living('wolf');
+  game.action(0,'shoot',one.id);
+  game.time=299.99;
+  assert.equal(game.snapshot(2).secondsLeft,1);
+  assert.equal(game.winner,null);
+  game.tick(.05);
+  assert.equal(game.snapshot(0).secondsLeft,0);
+  assert.equal(game.winner,'wolf');
+  assert.equal(results[0].time,300);
+  assert.equal(results[0].wolves,1);
+  assert.ok(results[0].sheep>0);
+  game.action(0,'shoot',two.id);
+  game.tick(.05);
+  assert.ok(two.alive);
+  assert.equal(results.length,1);
+});
+
+test('catching the final wolf just before zero still wins for the shepherd',()=>{
+  const game=setup();
+  game.time=299.99;
+  game.action(0,'shoot',game.living('wolf')[0].id);
+  game.tick(.05);
+  assert.equal(game.winner,'shepherd');
 });
 
 test('whistling gathers AI sheep while a wolf must move manually',()=>{
