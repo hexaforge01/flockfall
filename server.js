@@ -5,7 +5,7 @@ import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Match } from './game.js';
-import { CAPACITY } from './public/rules.js';
+import { CAPACITY, DEFAULT_SETTINGS, validSettings } from './public/rules.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomCode = () => Array.from({length:6}, () => alphabet[randomInt(alphabet.length)]).join('');
@@ -62,7 +62,7 @@ export function makeServer() {
     const list = [];
     for (const r of rooms.values()) {
       if (!r.private && r.phase === 'lobby' && r.players.length < CAPACITY && r.players[0]?.ws) {
-        list.push({code:r.code, host:r.players[0].name, count:r.players.length});
+        list.push({code:r.code, host:r.players[0].name, count:r.players.length, round:r.settings.round});
       }
     }
     send(ws, {type:'rooms', list});
@@ -78,7 +78,7 @@ export function makeServer() {
     for (const p of r.players) {
       const role = r.match?.characters.get(p.id)?.type;
       send(p.ws, {type:'room', code:r.code, private:r.private, phase:r.phase,
-        practice:r.practice, members, role, result:r.result});
+        practice:r.practice, members, role, settings:r.settings, result:r.result});
     }
     refresh();
   }
@@ -119,7 +119,7 @@ export function makeServer() {
         r.result = msg;
         update(r);
       } else broadcast(r, msg);
-    });
+    }, r.settings);
     update(r);
   }
   function handle(ws, m) {
@@ -142,7 +142,7 @@ export function makeServer() {
         if (rooms.size >= 250) return error('The meadow is full. Try again soon.');
         let code = randomCode();
         while (rooms.has(code)) code = randomCode();
-        r = {code, private:m.private !== false, phase:'lobby', players:[]};
+        r = {code, private:m.private !== false, phase:'lobby', players:[], settings:DEFAULT_SETTINGS};
         rooms.set(code, r);
       } else {
         r = rooms.get(typeof m.code === 'string' ? m.code.toUpperCase().trim() : '');
@@ -156,6 +156,14 @@ export function makeServer() {
     }
     const r = p.room, host = r.players[0] === p;
     if (m.type === 'leave') return exit(p);
+    if (m.type === 'settings') {
+      if (!host) return error('Only the host can change round settings.');
+      if (r.phase !== 'lobby') return error('Return to the lobby to change round settings.');
+      if (!validSettings(m.settings)) return error('Check the round time and cooldowns.');
+      r.settings = Object.freeze({...m.settings});
+      update(r);
+      return send(ws, {type:'settingsSaved'});
+    }
     if (r.phase === 'lobby') {
       if (m.type === 'start' && host) {
         if (r.players.some(q => !q.ws)) return error('Waiting for a player to reconnect.');

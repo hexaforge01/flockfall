@@ -16,9 +16,22 @@ A 3D game of hidden wolves and watchful shepherds for 2–8 friends on desktop b
 | Shepherd | Q to whistle, F to call the dog, click a sheep to shoot | Catch every wolf before time runs out and while at least one real sheep remains. |
 | Wolf | E to eat the nearest sheep in range | Eat the whole flock or keep at least one wolf alive until the clock reaches zero. |
 
-Both teams see the same five-minute countdown. It begins after the three-second start signal, pauses while a player reconnects, and resets each round. If even one wolf survives at 0:00, the whole wolf team wins.
+## Round Settings
 
-A whistle gathers the flock and recharges in 12 seconds. The dog scatters the sheep and recharges after 15 seconds per shepherd. Shooting a wolf takes 4 seconds to reload. Hitting a real sheep removes it and costs 9 seconds. A wolf can eat once every 7 seconds.
+In a public or private lobby, open **Round Settings**. The host can enter the round time in minutes and seconds, adjust each cooldown with the buttons or type a value, then select **Save Settings**. Other players can view the saved settings. To reset them, choose **Restore defaults** and then **Save Settings**.
+
+| Setting | Default | Allowed range |
+| --- | --- | --- |
+| Round time | 5:00 | 0:30 to 30:00 |
+| Whistle | 12 seconds | 1–900 seconds |
+| Call dog | 15 seconds | 1–900 seconds |
+| Reload after hitting a wolf | 4 seconds | 1–900 seconds |
+| Reload after hitting a sheep | 9 seconds | 1–900 seconds |
+| Wolf bite | 7 seconds | 1–900 seconds |
+
+Settings apply to this room, including solo practice. They stay locked during the round and carry over to rematches until the host changes them. The shepherds have individual cooldowns. Only one flock call can be active at a time. Each call lasts five seconds or until its cooldown expires, whichever comes first.
+
+Both teams see the same countdown. It begins after the three-second start signal, pauses while a player reconnects, and resets each round. If even one wolf survives at 0:00, the whole wolf team wins.
 
 ## Local game
 

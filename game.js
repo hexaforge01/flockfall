@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { FIELD, BITE_RANGE, DELAY, COUNTDOWN, ROUND_SECONDS, SPEED } from './public/rules.js';
+import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED } from './public/rules.js';
 
 const id = () => randomBytes(6).toString('hex');
 const random = (r) => (2 * Math.random() - 1) * r;
@@ -32,8 +32,9 @@ function unit(type, at, owner) {
 }
 
 export class Match {
-  constructor(players, emit) {
+  constructor(players, emit, settings = DEFAULT_SETTINGS) {
     this.emit = emit;
+    this.settings = Object.freeze({...settings});
     this.time = -COUNTDOWN;
     this.units = [];
     this.characters = new Map();
@@ -85,7 +86,7 @@ export class Match {
     if (!this.living('wolf').length) this.end('shepherd', 'All disguised wolves are out.');
     else if (!this.living('shepherd').length) this.end('wolf', 'The last shepherd left the meadow.');
     else if (!this.living('sheep').length) this.end('wolf', 'The last sheep is gone.');
-    else if (this.time >= ROUND_SECONDS) this.end('wolf', 'Time’s up! A wolf survived.');
+    else if (this.time >= this.settings.round) this.end('wolf', 'Time’s up! A wolf survived.');
   }
 
   leave(player) {
@@ -103,8 +104,8 @@ export class Match {
     if (a.type === 'shepherd') {
       if (action === 'whistle' || action === 'dog') {
         if (this.call) return 'Wait for the flock to settle.';
-        a.cooldown[action] = this.time + DELAY[action];
-        this.call = {action, source: a, until: this.time + 5};
+        a.cooldown[action] = this.time + this.settings[action];
+        this.call = {action, source: a, until: this.time + Math.min(5, this.settings[action])};
         if (action === 'dog') {
           this.dog = unit('dog', {x: a.x, z: a.z + .45});
           this.dog.target = pick(this.living('sheep'));
@@ -120,7 +121,7 @@ export class Match {
         const b = this.units.find(u => u.id === target && u.alive && u.type !== 'shepherd');
         if (!b) return 'Aim at a sheep.';
         a.angle = Math.atan2(b.x - a.x, b.z - a.z);
-        a.cooldown.shoot = this.time + (b.type === 'wolf' ? DELAY.shoot : DELAY.miss);
+        a.cooldown.shoot = this.time + (b.type === 'wolf' ? this.settings.shoot : this.settings.miss);
         b.alive = false;
         this.emit({type:'effect', action, x:b.x, z:b.z, from:[a.x, a.z], wolf:b.type === 'wolf'});
         this.check();
@@ -128,7 +129,7 @@ export class Match {
     } else if (a.type === 'wolf' && action === 'eat') {
       const b = this.living('sheep').sort(byDistance(a))[0];
       if (!b || distance(a, b) > BITE_RANGE) return 'Get closer to a sheep.';
-      a.cooldown.eat = this.time + DELAY.eat;
+      a.cooldown.eat = this.time + this.settings.eat;
       for (const u of this.living()) if (u !== b && distance(u, b) < 2.1) u.suspicion = (u.suspicion || 0) + 1;
       b.alive = false;
       this.emit({type:'effect', action, x:b.x, z:b.z});
@@ -170,17 +171,17 @@ export class Match {
       walk(a, a.dest, 1.7, dt);
       if (this.time >= this.nextDog && !this.call) {
         this.action(a.owner, 'dog');
-        this.nextDog = this.time + DELAY.dog;
+        this.nextDog = a.cooldown.dog;
       } else if (this.time >= this.nextCall && !this.call) {
         this.action(a.owner, 'whistle');
-        this.nextCall = this.time + 16;
+        this.nextCall = Math.max(a.cooldown.whistle, this.time + 16);
       }
       if (this.time >= this.nextShot) {
         // The practice shepherd suspects animals ignoring its call and sheep near a disappearance.
         const flock = this.living().filter(b => b.type !== 'shepherd');
         const target = flock.sort((b, c) => (c.suspicion || 0) - (b.suspicion || 0))[0];
         if (target) this.action(a.owner, 'shoot', target.id);
-        this.nextShot = this.time + 15;
+        this.nextShot = Math.max(a.cooldown.shoot, this.time + 15);
         for (const b of flock) b.suspicion = 0;
       }
     }
@@ -188,10 +189,10 @@ export class Match {
 
   tick(dt) {
     if (this.winner) return;
-    this.time = Math.min(ROUND_SECONDS, this.time + dt);
+    this.time = Math.min(this.settings.round, this.time + dt);
     if (this.time < 0) return;
     // Resolve survival before a bot or any other action can change the result.
-    if (this.time >= ROUND_SECONDS) return this.check();
+    if (this.time >= this.settings.round) return this.check();
     if (this.call && this.time >= this.call.until) {
       if (this.call.source.bot) {
         for (const b of this.living()) {
@@ -240,7 +241,7 @@ export class Match {
     const all = this.living();
     if (this.dog) all.push(this.dog);
     return {
-      type:'frame', time:round(this.time), secondsLeft:Math.ceil(ROUND_SECONDS - Math.max(0, this.time)),
+      type:'frame', time:round(this.time), secondsLeft:Math.ceil(this.settings.round - Math.max(0, this.time)),
       you:you.id, sheep:this.living('sheep').length,
       wolves:this.living('wolf').length, call:this.call?.action, remaining,
       team:you.type === 'wolf' ? this.living('wolf').map(b => b.id) : undefined,
