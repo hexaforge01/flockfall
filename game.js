@@ -1,4 +1,4 @@
-import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED, move, MAPS, clearRocks } from './public/rules.js';
+import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED, move, movePlayer, MAPS, clearRocks } from './public/rules.js';
 
 // The offline client runs the same simulation as a multiplayer room.
 const id = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n=>n.toString(16).padStart(2,'0')).join('');
@@ -144,14 +144,14 @@ export class Match {
     let cursor=Math.max(0,start);
     for (const change of a.changes) {
       const at=Math.max(cursor, Math.min(this.time,start+change.offset));
-      if (at>cursor) move(a,...a.input,SPEED[a.type],at-cursor);
+      if (at>cursor) movePlayer(a,...a.input,SPEED[a.type],at-cursor);
       a.input=[change.x,change.z];
       a.ack=change.seq;
       a.since=at;
       cursor=at;
     }
     a.changes.length=0;
-    if (this.time>cursor) move(a,...a.input,SPEED[a.type],this.time-cursor);
+    if (this.time>cursor) movePlayer(a,...a.input,SPEED[a.type],this.time-cursor);
   }
 
   action(player, action, target) {

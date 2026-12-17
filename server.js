@@ -24,7 +24,7 @@ function staticSite() {
     const data = readFileSync(new URL(file, import.meta.url));
     assets.set('/' + name, {data, type:types[extname(name)]});
   }
-  for (const name of ['index.html','style.css','app.js','solo.js','scenery.js','motion.js','rules.js','meadow.webp','icon.svg','view.js','icons.js','sound.js'])
+  for (const name of ['index.html','style.css','app.js','controls.js','solo.js','scenery.js','motion.js','rules.js','meadow.webp','icon.svg','view.js','icons.js','sound.js'])
     load(name, 'public/' + name);
   for (const name of ['three.module.js','three.core.js'])
     load(name, 'node_modules/three/build/' + name);
@@ -190,7 +190,7 @@ export function makeServer() {
     }
     if (r.phase !== 'play') return;
     if (m.type === 'move') {
-      if (!r.players.some(q=>!q.ws) && [m.x, m.z].every(v => [1,0,-1].includes(v))) {
+      if (!r.players.some(q=>!q.ws) && [m.x, m.z].every(v => Number.isFinite(v) && Math.abs(v)<=1)) {
         const seq=Number.isSafeInteger(m.seq) && m.seq>0 ? m.seq : 0;
         r.match.steer(p.id,m.x,m.z,seq,(performance.now()-last)/1000);
       }

@@ -1,12 +1,12 @@
 # Flockfall
 
-A 3D game of hidden wolves and watchful shepherds for 2–8 friends on desktop browsers. Play offline with 1–7 bots, or practice against a single bot in an online room. No player accounts are required.
+A 3D game of hidden wolves and watchful shepherds for 2–8 friends in desktop and smartphone browsers. Play offline with 1–7 bots, or practice against a single bot in an online room. No player accounts are required.
 
 ## Play offline
 
 Open [Flockfall](https://flockfall.onrender.com/) while connected and wait for **Offline ready**. After that, you can open the same address in the same browser profile with no connection. Clearing site data removes the downloaded game. An offline match runs in the tab and ends if you close it.
 
-Select **Play Offline**, choose a map, use **−** or **+** to pick 1–7 bots, and choose **Easy**, **Normal**, or **Hard**. You and the bots draw roles automatically, separately from the flock of ordinary sheep. Difficulty changes the pace of the hunt, how often wolves mimic sheep and how reliably shepherds act on clues. You can also change the round duration and cooldowns. Press **Esc** to pause offline. Online rounds continue while the menu is open.
+Select **Play Offline**, choose a map, use **−** or **+** to pick 1–7 bots, and choose **Easy**, **Normal**, or **Hard**. You and the bots draw roles automatically, separately from the flock of ordinary sheep. Difficulty changes the pace of the hunt, how often wolves mimic sheep and how reliably shepherds act on clues. You can also change the round duration and cooldowns. Open the game menu or press **Esc** to pause offline. Online rounds continue while the menu is open.
 
 ## Maps
 
@@ -27,11 +27,17 @@ Choose a map before each game. The online host controls the selection. Everyone 
 4. The gold marker shows your character. Wolves see a blue ring around fellow wolves and a white ring on a sheep within eating range. The shepherd sees the whole flock without wolf markers.
 5. After a round the host can take the group back to the lobby. The next round draws fresh roles.
 
-| Who | Controls | Goal |
+## Controls
+
+| Role | Phone | Computer |
 | --- | --- | --- |
-| Everyone | WASD or arrows to move, Esc for menu | Watch how the flock moves. |
-| Shepherd | Q to whistle, F to call the dog, click a sheep to shoot | Catch every wolf before time runs out and while at least one real sheep remains. |
-| Wolf | E to eat the nearest sheep in range | Eat the whole flock or keep at least one wolf alive until the clock reaches zero. |
+| Everyone | Drag the left joystick in any direction. Move it a little to walk slowly. Open the menu with the three lines. | Move with WASD or the arrow keys. Press Esc for the menu. |
+| Shepherd | Tap the whistle to gather the flock or the dog to scatter it. Tap a sheep to shoot. | Press Q to whistle or F to call the dog. Click a sheep to shoot. |
+| Wolf | Get close to a sheep and tap the fangs to bite. | Get close and press E to bite. |
+
+You can steer with one thumb and use an ability with the other. The shaded part of an ability icon shows the cooldown. In portrait, the camera turns so the field runs vertically. Dragging up always moves toward the top of the screen.
+
+Shepherds win by catching every wolf before time runs out while at least one real sheep remains. Wolves win by eating the whole flock or keeping at least one wolf alive until the clock reaches zero.
 
 ## Round Settings
 
@@ -52,7 +58,7 @@ Both teams see the same countdown. It begins after the three-second start signal
 
 ## Local game
 
-Use Node.js 22 or later and a desktop browser with WebGL 2. In this folder run
+Use Node.js 22 or later and a browser with WebGL 2. In this folder run
 
 ```sh
 npm ci
@@ -75,6 +81,7 @@ Rooms live in one server process. A disconnected player has 30 seconds to return
 - `public/solo.js` runs the simulation locally. `public/sw.js` caches game files for offline use on HTTPS or localhost.
 - `public/scenery.js` builds the three new 3D environments.
 - `public/view.js` draws the animated meadow and characters using Three.js. Slow devices reuse cached views of the same 3D models.
+- `public/controls.js` handles the joystick and portrait movement.
 - `public/motion.js` predicts local movement between server updates and smooths the rest of the flock. The server decides the final positions and action results.
 - `public/rules.js` contains game balance settings.
 - `test/` covers match rules and multiplayer room behavior.
