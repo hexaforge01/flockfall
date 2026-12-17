@@ -1,5 +1,5 @@
 import { title, icon } from './icons.js';
-import { CAPACITY, DELAY, ROUND_SECONDS } from './rules.js';
+import { CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings } from './rules.js';
 import * as audio from './sound.js';
 
 const $ = selector => document.querySelector(selector);
@@ -28,6 +28,7 @@ let invite = new URLSearchParams(location.search).get('room')?.slice(0,6).toUppe
 let announceUntil=0, timer, previousTick, previousPhase, viewPromise;
 const held = new Set();
 const isHost = () => room?.members[0].id===me;
+const rules = () => room?.settings ?? DEFAULT_SETTINGS;
 const playing = () => room?.phase==='play';
 const paused = () => !online || room?.members.some(p => p.offline);
 
@@ -84,17 +85,23 @@ function connect(){
       }
     } else if(m.type==='rooms') renderRooms(m.list);
     else if(m.type==='error') toast(m.message);
-    else if(m.type==='left') {
+    else if(m.type==='settingsSaved') {
+      if (active==='settings' && room?.phase==='lobby') lobby();
+    } else if(m.type==='left') {
       room=frame=me=previousPhase=null;
       sessionStorage.removeItem('ff-token');
       endField();
       closeModal();
       if(invite) showJoin();
     } else if(m.type==='room') {
+      const wasHost=isHost();
       room=m;
       if(m.phase==='lobby') {
         endField();
-        lobby();
+        if(active==='settings') {
+          // Keep unsaved edits intact when players arrive, leave or reconnect.
+          if (!isHost() || !wasHost) showSettings();
+        } else lobby();
         prepareView();
       } else if(m.phase==='play') {
         if(previousPhase!=='play') beginField();
@@ -137,6 +144,7 @@ function modal(key, heading, content, close=true) {
 }
 function dismiss() {
   if (active==='lobby' || active==='end') return;
+  if (active==='settings') return lobby();
   if (active==='help' && playing()) return gameMenu();
   closeModal();
 }
@@ -176,7 +184,7 @@ function showJoin(){
 function renderRooms(list) {
   if(active!=='join') return;
   $('#rooms').innerHTML = list.map(r=>`<button class="item" data-action="room" data-code="${r.code}">
-    ${icon('globe')}<strong>${escaped(r.host)}’s room</strong><small>${r.count}/${CAPACITY}</small>${icon('join')}</button>`).join('') ||
+    ${icon('globe')}<strong>${escaped(r.host)}’s room</strong><small>${format(r.round ?? DEFAULT_SETTINGS.round)} · ${r.count}/${CAPACITY}</small>${icon('join')}</button>`).join('') ||
     `<div class="subpanel center"><p>No public rooms yet.</p><button class="minor" data-action="create">Create the first room</button></div>`;
 }
 function enter(type,code) {
@@ -188,11 +196,16 @@ function enter(type,code) {
 function lobby() {
   const group=room.members, alone=group.length===1;
   const ready = !group.some(p=>p.offline);
+  const custom=Object.keys(DEFAULT_SETTINGS).some(k=>rules()[k]!==DEFAULT_SETTINGS[k]);
   modal('lobby',room.private?'Private Room':'Public Room',`
     <button class="codebox" data-action="copy" title="Copy room code"><span>Room code</span><b id="roomcode">${room.code}</b>${icon('copy')}</button>
     <div class="split">${icon('shepherd')}${Math.max(1,Math.floor(group.length/2))} ${group.length>=4?'shepherds':'shepherd'}
     <i></i>${icon('wolf')}${Math.ceil(group.length/2)} ${group.length>2?'wolves':'wolf'}</div>
-    <p>${format(ROUND_SECONDS)} per round · Roles are drawn in secret.</p>
+    <p>Roles are drawn in secret.</p>
+    <button class="room-settings" data-action="settings">
+      ${icon('clock')}<span>Round Settings</span>${custom?'<small>Custom</small>':''}
+      <b>${format(rules().round)}</b>${icon(isHost()?'pencil':'help')}
+    </button>
     <h3>Players · ${group.length}/${CAPACITY}</h3>
     <div class="list">${group.map((p,i)=>`<div class="item ${p.id===me?'self':''}">
     ${icon('sheep')}<strong>${escaped(p.name)}${p.id===me?' (you)':''}</strong>
@@ -201,12 +214,59 @@ function lobby() {
     <div class="actions">${button('Leave','leave')}${isHost()?button(alone?'Practice':'Start Game','start','yellow','play',!ready):''}</div>
     <button class="minor" data-action="invite">${icon('copy')}Copy invite link</button>`,false);
 }
+
+const cooldownRows = [
+  ['whistle','Whistle','whistle'],
+  ['dog','Call dog','dog'],
+  ['shoot','Reload after wolf hit','shoot'],
+  ['miss','Reload after sheep hit','sheep'],
+  ['eat','Wolf bite','eat']
+];
+
+function showSettings(values=rules()) {
+  const edit=isHost();
+  const {min,max}=COOLDOWN_LIMITS;
+  const input=(name,label,value,lo,hi)=>
+    `<input type="number" required name="${name}" aria-label="${label}" min="${lo}" max="${hi}" step="1" value="${value}" autocomplete="off">`;
+  const step=(key,label,dir)=>`<button type="button" class="step" data-action="adjust" data-key="${key}" data-dir="${dir}"
+    aria-label="${dir<0?'Decrease':'Increase'} ${label}">${dir<0?'−':'+'}</button>`;
+  const range=format(ROUND_LIMITS.min)+' to '+format(ROUND_LIMITS.max);
+  modal('settings','Round Settings',`
+    <form id="timings">
+      <div class="duration">
+        ${icon('clock')}<div>Round time${edit?'<small>'+range+'</small>':''}</div>
+        ${edit?`<label>${input('minutes','Round minutes',Math.floor(values.round/60),0,Math.floor(ROUND_LIMITS.max/60))} min</label>
+          <label>${input('seconds','Round seconds',values.round%60,0,59)} sec</label>`:`<b>${format(values.round)}</b>`}
+      </div>
+      <h3>Cooldowns ${edit?`<small>${min}–${max} seconds</small>`:''}</h3>
+      <div class="cooldowns">${cooldownRows.map(([key,label,symbol])=>
+        `<div class="timing">${icon(symbol)}<span>${label}</span>
+        ${edit?`<div class="stepper">${step(key,label,-1)}${input(key,label,values[key],min,max)}${step(key,label,1)}</div>`:`<b>${values[key]}s</b>`}</div>`
+      ).join('')}</div>
+      ${edit?`<div class="actions">${button('Cancel','close')}<button type="submit" class="chunk yellow">${icon('check')}Save Settings</button></div>
+        <button type="button" class="minor" data-action="defaults">Restore defaults</button>`:
+        `<p class="footnote">Only the host can change these settings.</p><div class="actions">${button('Back to Lobby','close','yellow','back')}</div>`}
+    </form>`);
+  if (!edit) return;
+  const form=$('#timings');
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const read=key=>form.elements.namedItem(key).valueAsNumber;
+    const settings={round:read('minutes')*60+read('seconds')};
+    for(const [key] of cooldownRows) settings[key]=read(key);
+    if(!validSettings(settings)) return toast('Round time must be '+range+'.');
+    send('settings',{settings});
+  };
+}
+
 function help(){
+  const times=rules();
   modal('help','How to Play',`
    <p style="margin-bottom:14px">Roles are random. Half the players are shepherds, rounded down. Everyone else is a wolf disguised among computer-controlled sheep.</p>
-   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before the ${ROUND_SECONDS/60}-minute timer runs out. Click to shoot. A wrong shot costs a sheep and a 9-second reload.</p>
-   <p class="footnote"><kbd>Q</kbd> Whistle to gather the flock. <kbd>F</kbd> Call the dog to scatter it every ${DELAY.dog} seconds. Watch for sheep that react differently.</p></div>
-   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and press <kbd>E</kbd> to eat a sheep. Wolves win if they eat the whole flock or at least one wolf survives until time runs out.</p></div>
+   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). Click to shoot. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
+   <p class="footnote"><kbd>Q</kbd> Whistle to gather the flock (${times.whistle}s). <kbd>F</kbd> Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
+   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and press <kbd>E</kbd> to eat a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>
+   ${room?'':'<p class="footnote">These are the defaults. Hosts can change timings in Round Settings.</p>'}
    <p class="footnote">Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys. The gold marker is you. Press <kbd>Esc</kbd> for the menu.</p>
    <div class="actions">${button('Got it','close','yellow','check')}</div>`);
 }
@@ -218,7 +278,7 @@ function gameMenu(){
 }
 function result(){
   const {winner,reason,time,sheep}=room.result;
-  if ($('#timeLeft') && time >= ROUND_SECONDS) $('#timeLeft').textContent='0:00';
+  if ($('#timeLeft') && time >= rules().round) $('#timeLeft').textContent='0:00';
   modal('end',winner==='wolf'?'Wolves Win!':'Shepherds Win!',`
    <div class="subpanel center"><h3 style="justify-content:center">${icon(winner)}${winner===room.role?'Victory!':'Defeat'}</h3>
    <p>${escaped(reason)}</p><p class="footnote">${format(time)} played · ${sheep} sheep left</p></div>
@@ -245,7 +305,7 @@ function beginField() {
     ${icon(key)}<span data-text="${label}">${label}</span>${shortcut?'<kbd>'+shortcut+'</kbd>':''}</button>`;
   $('#hud').innerHTML = `<div class="stats"><span class="job">${icon(room.role)}${cap(room.role)}</span>
     <span>${icon('sheep')}<b id="sheep">–</b> ${icon('wolf')}<b id="wolves">–</b></span>
-    <span class="round-clock" role="timer" aria-label="Time left" title="Wolves win if any survive until zero">${icon('clock')}<b id="timeLeft">${format(ROUND_SECONDS)}</b></span></div>
+    <span class="round-clock" role="timer" aria-label="Time left" title="Wolves win if any survive until zero">${icon('clock')}<b id="timeLeft">${format(rules().round)}</b></span></div>
     <div class="controls"><span class="hint"><kbd>W A S D</kbd> Move</span>${wolf?
       skill('eat','Eat sheep','E','yellow'):
       skill('whistle','Whistle','Q','blue')+skill('dog','Call dog','F','')+
@@ -265,7 +325,7 @@ function endField() {
 function updateHud() {
   $('#sheep').textContent=frame.sheep;
   $('#wolves').textContent=frame.wolves;
-  const remaining=frame.secondsLeft ?? Math.ceil(ROUND_SECONDS-Math.max(0,frame.time));
+  const remaining=frame.secondsLeft ?? Math.ceil(rules().round-Math.max(0,frame.time));
   $('#timeLeft').textContent=format(remaining);
   $('.round-clock').classList.toggle('urgent',remaining<=15);
   const tick = Math.ceil(-frame.time);
@@ -320,6 +380,13 @@ document.addEventListener('click', async e=>{
     case 'room':enter('join',el.dataset.code);break;
     case 'help':help();break;
     case 'menu':gameMenu();break;
+    case 'settings':showSettings();break;
+    case 'defaults':showSettings(DEFAULT_SETTINGS);break;
+    case 'adjust':{
+      const input=$('#timings').elements.namedItem(el.dataset.key);
+      if(el.dataset.dir==='1') input.stepUp(); else input.stepDown();
+      break;
+    }
     case 'close':dismiss();break;
     case 'public':case 'private':privacy=key;showCreate();break;
     case 'copy':case 'invite':
