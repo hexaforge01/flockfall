@@ -1,3 +1,4 @@
+import { decorate } from './scenery.js';
 import * as T from './three.module.js';
 import { FIELD, BITE_RANGE } from './rules.js';
 import { PlayerMotion, FlockClock, Track } from './motion.js';
@@ -203,7 +204,12 @@ function shadow(scene,mat,x,z,w,h) {
   return obj;
 }
 
-function landscape(scene,shade,playfield) {
+function landscape(scene,shade,playfield,map) {
+  const [from,to]={
+    meadow:['#64b74a','#abd852'],winter:['#82bde0','#d7f4ff'],
+    farm:['#c78131','#ffce51'],moon:['#625c91','#a39cc7']
+  }[map];
+  const low=new T.Color(from),high=new T.Color(to);
   let seed=457;
   function rnd() {seed=(Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296;}
   const choice=a=>a[Math.floor(rnd()*a.length)];
@@ -214,12 +220,20 @@ function landscape(scene,shade,playfield) {
   for (let i=0;i<pos.count;i++) {
     const x=pos.getX(i), z=pos.getZ(i);
     const mix=.48+.18*Math.sin(x*1.07+Math.cos(z*1.1))+.14*Math.sin(z*1.43+x*.57)+.17*Math.cos(z*.41-x*.32)+rnd()*.06;
-    const color=new T.Color('#64b74a').lerp(new T.Color('#abd852'),mix);
+    const stripe=map==='farm' ? .084*Math.sin(3.14*x+Math.sin(z*.57)*.3):0;
+    const color=low.clone().lerp(high,mix+stripe);
     colors.push(color.r,color.g,color.b);
   }
   ground.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   scene.add(new T.Mesh(ground,new T.MeshLambertMaterial({vertexColors:true})));
   const props=new Shapes(scene,2200), p=props.root;
+  if(map!=='meadow') {
+    decorate(map,p,{group,orb,rock,cyl,box,rnd,pick:choice,
+      spike:(parent,...args)=>shape(parent,cone,...args),
+      shadow:(...args)=>shadow(scene,shade,...args)});
+    props.draw();
+    return {};
+  }
   const wood='#b1683b', rail='#e4a561';
   function fence(length,across,side) {
     const g=group(p);
@@ -394,7 +408,7 @@ function cachedView(renderer,backdrop,camera,shade) {
     ctx.lineWidth=.12*r;
     ctx.stroke();
   }
-  function draw(units,effects,pointer,mark,target,t) {
+  function draw(units,effects,pointer,mark,target,t,map) {
     ctx.drawImage(background,0,0);
     ctx.save();
     ctx.translate(canvas.width/2,canvas.height/2+.4*cos*scale);
@@ -402,7 +416,7 @@ function cachedView(renderer,backdrop,camera,shade) {
     // A light moving layer over the detailed grass in the cached meadow.
     ctx.fillStyle='#d6f562ab';
     ctx.beginPath();
-    for(let i=0;i<640;i++) {
+    if(map==='meadow') for(let i=0;i<640;i++) {
       const x=i*17.54891%23-11.5, z=(i*9.23752%13-6.5)*sin;
       ctx.moveTo(x-.023,z);
       ctx.lineTo(x+.023,z);
@@ -455,9 +469,31 @@ function cachedView(renderer,backdrop,camera,shade) {
         ctx.fill();
       }
     }
+    if(map!=='meadow') {
+      ctx.globalAlpha=.78;
+      ctx.fillStyle=map==='winter'?'#ffffff':map==='farm'?'#fff3a0':'#b1f6ff';
+      ctx.beginPath();
+      drift(map,t,(x,y,z)=>{
+        const top=z*sin-y*cos;
+        ctx.moveTo(x+.032,top);
+        ctx.arc(x,top,.032,0,pi*2);
+      });
+      ctx.fill();
+    }
     ctx.restore();
   }
   return {canvas,resize,draw};
+}
+
+// Wind-blown snow, floating chaff or lunar dust, with the same paths on both renderers.
+function drift(map,t,plot) {
+  const snow=map==='winter';
+  for(let i=0;i<(snow?160:54);i++) {
+    const x=(i*11.234+t*(snow ? .42 : .25))%30-15;
+    const z=(i*7.364)%22-11;
+    const y=(i*1.791+t*(snow?1.28:.57))%5;
+    plot(x+.21*Math.sin(t+i),snow?5-y:y,z,i);
+  }
 }
 
 export function createView(container, shoot) {
@@ -472,9 +508,17 @@ export function createView(container, shoot) {
   camera.position.set(0,32,28);
   camera.lookAt(0,.4,0);
   camera.updateMatrixWorld();
+  let map, blades, clock;
+  const particles=new T.BufferGeometry();
+  const dots=new T.BufferAttribute(new Float32Array(160*3),3);
+  particles.setAttribute('position',dots);
+  const dust=new T.Points(particles,new T.PointsMaterial({size:3,transparent:true,opacity:.76,depthWrite:false}));
+  dust.frustumCulled=false;
+  scene.add(dust);
   function resize() {
+    if(!map) return;
     const aspect=innerWidth/innerHeight;
-    const height=Math.max(14.6, (2*FIELD.x+3.6)/aspect), width=height*aspect;
+    const height=map==='meadow'?Math.max(14.6,(2*FIELD.x+3.6)/aspect):Math.max(16.1,28.8/aspect), width=height*aspect;
     camera.left=-width/2;camera.right=width/2;
     camera.bottom=-height/2;camera.top=height/2;
     camera.updateProjectionMatrix();
@@ -499,10 +543,34 @@ export function createView(container, shoot) {
   scene.add(rim);
   const shade=shadeMaterial();
   for (const light of scene.children) if (light.isLight) backdrop.add(light.clone());
-  const {clock,blades}=landscape(backdrop,shade,scene);
+  function changeMap(next) {
+    if(map===next) return;
+    if(blades) {
+      blades.removeFromParent();
+      blades.geometry.dispose();
+      blades.material.dispose();
+    }
+    // Dispose only the per-map buffers. Unit geometry, light and shadow
+    // materials are shared for all rounds.
+    const materials=new Set();
+    for(const item of [...backdrop.children]) {
+      if(item.isLight) continue;
+      backdrop.remove(item);
+      if(item.isInstancedMesh) item.dispose();
+      else if(item.geometry!==plane) item.geometry.dispose();
+      if(item.material!==shade) materials.add(item.material);
+    }
+    for(const mat of materials) mat.dispose();
+    map=next;
+    ({clock,blades}=landscape(backdrop,shade,cache?backdrop:scene,map));
+    dust.visible=map!=='meadow';
+    dust.material.color.set(map==='winter'?'#ffffff':map==='farm'?'#fff3a0':'#b1f6ff');
+    particles.setDrawRange(0,map==='winter'?160:54);
+    resize();
+  }
   function useCache() {
     targetBuffer.dispose();
-    backdrop.add(blades);
+    if(blades) backdrop.add(blades);
     cache=cachedView(renderer,backdrop,camera,shade);
     canvas=cache.canvas;
     canvas.setAttribute('aria-label','3D flock');
@@ -637,7 +705,11 @@ export function createView(container, shoot) {
       if(slowFrames>=16) useCache();
     }
     const t=time*.001;
-    clock.value=t;
+    if(clock) clock.value=t;
+    if(!cache && dust.visible) {
+      drift(map,t,(x,y,z,i)=>dots.setXYZ(i,x,y,z));
+      dots.needsUpdate=true;
+    }
     const self=units.get(current?.you);
     const playTime=playback.step(dt);
     player.advance(performance.now());
@@ -688,7 +760,7 @@ export function createView(container, shoot) {
       if(fx.time>=fx.duration) destroy(i);
       else fx.step(fx.time/fx.duration);
     }
-    if(cache) cache.draw(units,effects,pointer,mark,target,t);
+    if(cache) cache.draw(units,effects,pointer,mark,target,t,map);
     else {
       cast.draw();
       renderer.render(scene,camera);
@@ -706,8 +778,9 @@ export function createView(container, shoot) {
   return { update, effect, stop,
     input(x,z,seq) { player.input(x,z,seq,performance.now()); },
     pause() { player.reset(); playback.reset(); },
-    start() {
+    start(next='meadow') {
       stop();
+      changeMap(next);
       last=performance.now();
       slowFrames=0;
       ready=true;

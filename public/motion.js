@@ -1,4 +1,4 @@
-import { FIELD, SPEED, move } from './rules.js';
+import { FIELD, SPEED, move, MAPS, clearRocks } from './rules.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
 const maxLead=500;
@@ -34,6 +34,7 @@ export class PlayerMotion {
     const fraction=1-Math.exp(-dt*16);
     this.pose.x=clamp(this.pose.x+this.errorX*fraction,-FIELD.x,FIELD.x);
     this.pose.z=clamp(this.pose.z+this.errorZ*fraction,-FIELD.z,FIELD.z);
+    if(this.pose.rocks?.length) clearRocks(this.pose);
     this.errorX*=1-fraction;
     this.errorZ*=1-fraction;
     this.last=until;
@@ -42,7 +43,7 @@ export class PlayerMotion {
   receive(frame,unit,now) {
     if(!unit) { this.reset(); return; }
     const [,type,x,z,angle]=unit;
-    const actual={x,z,angle};
+    const actual={x,z,angle,rocks:MAPS[frame.map]?.rocks};
     this.speed=type==='shepherd'?SPEED.shepherd:SPEED.wolf;
     this.advance(now);
     const index=this.history.findIndex(change=>change.seq===frame.ack);

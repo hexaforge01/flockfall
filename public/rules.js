@@ -12,6 +12,7 @@ export function move(a, dx, dz, speed, dt) {
   const k = speed * dt / Math.max(.001, Math.hypot(dx, dz));
   a.x = Math.min(FIELD.x, Math.max(-FIELD.x, a.x + dx * k));
   a.z = Math.min(FIELD.z, Math.max(-FIELD.z, a.z + dz * k));
+  if(a.rocks?.length) clearRocks(a);
   if (dx || dz) a.angle = Math.atan2(dx, dz);
 }
 
@@ -28,4 +29,33 @@ export function validSettings(settings) {
     return Object.hasOwn(settings,key) && Number.isInteger(settings[key]) &&
       settings[key] >= limits.min && settings[key] <= limits.max;
   });
+}
+
+// Each obstacle is a circle [x, z, radius]. Leave a clear lane for spawns.
+export const MAPS = {
+  meadow: {name:'Meadow', rocks:[]},
+  winter: {name:'Winter', rocks:[[-6,-2.4,.94],[.6,-3.8,.78],[5.8,2.6,1],[-4,3.65,.72]]},
+  farm: {name:'Farm', rocks:[[-7,2.9,1],[7,-2.9,1],[-3.4,-2.8,.8],[3.4,2.8,.8]]},
+  moon: {name:'Moon', rocks:[[-7.6,-.5,1.05],[-1.8,3.6,.9],[2.2,-3.2,1.05],[7.6,1,.74]]}
+};
+export const LEVELS=['easy','normal','hard'];
+export function clearRocks(a) {
+  for(const [x,z,r] of a.rocks??[]) {
+    const dx=a.x-x, dz=a.z-z, edge=r+.45;
+    const d2=dx*dx+dz*dz;
+    if(d2>=edge*edge) continue;
+    const k=edge/Math.sqrt(d2 || 1);
+    a.x=x+(d2?dx:1)*k;
+    a.z=z+dz*k;
+  }
+  return a;
+}
+
+export function dealRoles(players, index) {
+  const deck=[...players];
+  for(let i=deck.length-1;i>0;i--) {
+    const j=index(i+1);
+    [deck[i],deck[j]]=[deck[j],deck[i]];
+  }
+  return deck.map((p,i)=>({id:p.id,bot:p.bot,role:i<Math.floor(deck.length/2)?'shepherd':'wolf'}));
 }

@@ -1,5 +1,5 @@
-import { title, icon } from './icons.js';
-import { CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings } from './rules.js';
+import { title, icon, mapArt } from './icons.js';
+import { MAPS, LEVELS, CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings } from './rules.js';
 import * as audio from './sound.js';
 
 const $ = selector => document.querySelector(selector);
@@ -18,6 +18,7 @@ menu.innerHTML = `${title()}
   <label class="nickname"><span>${icon('sheep')}</span><input id="name" aria-label="Player name" value="${escaped(nickname)}" placeholder="Your name" maxlength="18" spellcheck="false" autocomplete="off">${icon('pencil')}</label>
   ${button('Create Room','create','yellow','create')}
   ${button('Join Room','join','blue','join')}
+  ${button('Play Offline','offline','mint','offline')}
   ${button('How to Play','help','how','help')}`;
 $('#name').addEventListener('focus', e => e.target.select());
 $('#name').addEventListener('input', e => localStorage.setItem('ff-name', e.target.value.trim()));
@@ -27,14 +28,24 @@ let ws, room, me, frame, privacy='public', view, active='', online=false;
 let invite = new URLSearchParams(location.search).get('room')?.slice(0,6).toUpperCase() || '';
 let announceUntil=0, timer, previousTick, previousPhase, viewPromise;
 const held = new Set();
-let sequence=0;
+let sequence=0, solo=null, reconnectTimer;
+const offlineSetup={bots:3, difficulty:'normal', map:'meadow', settings:DEFAULT_SETTINGS};
+const offline=()=>!!room?.local;
+const cacheStatus=$('#saved');
+if('serviceWorker' in navigator) {
+  cacheStatus.textContent='Saving for offline play…';
+  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'})
+    .then(()=>navigator.serviceWorker.ready)
+    .then(()=>{cacheStatus.textContent='Offline ready';})
+    .catch(()=>{cacheStatus.textContent='Offline cache unavailable';});
+} else cacheStatus.textContent='Keep this tab open for offline play';
 function setText(node,value) {
   if (node.textContent!==String(value)) node.textContent=value;
 }
 const isHost = () => room?.members[0].id===me;
 const rules = () => room?.settings ?? DEFAULT_SETTINGS;
 const playing = () => room?.phase==='play';
-const paused = () => !online || room?.members.some(p => p.offline);
+const paused = () => offline() ? dialog.open || document.hidden : !online || room?.members.some(p => p.offline);
 
 function tools() {
   const full = document.fullscreenElement;
@@ -56,10 +67,29 @@ function announce(text,seconds=2) {
   announceUntil = Date.now()+seconds*1000;
 }
 function send(type, values={}) {
-  if (ws?.readyState !== WebSocket.OPEN) return toast('Connecting to the meadow…');
+  if(offline()) {
+    switch(type) {
+      case 'move':case 'action':return solo?.input(type,values);
+      case 'settings':
+        offlineSetup.settings=values.settings;
+        room.settings=values.settings;
+        return lobby();
+      case 'start':return startSolo();
+      case 'leave':return leaveSolo();
+      case 'again':return resetSolo();
+    }
+    return;
+  }
+  if (ws?.readyState !== WebSocket.OPEN) return toast(navigator.onLine?'Connecting to the meadow…':'Connect to the internet or choose Play Offline.');
   ws.send(JSON.stringify({type,...values}));
 }
 function connect(){
+  clearTimeout(reconnectTimer);
+  if(offline() || ws?.readyState===WebSocket.OPEN || ws?.readyState===WebSocket.CONNECTING) return;
+  if(navigator.onLine===false) {
+    $('#connection').textContent='Offline';
+    return;
+  }
   ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://') + location.host + '/play');
   ws.onopen = () => {
     online = true;
@@ -73,84 +103,97 @@ function connect(){
   ws.onclose = () => {
     online=false;
     $('#connection').className='';
-    $('#connection').textContent='Reconnecting';
+    $('#connection').textContent=navigator.onLine?'Reconnecting':'Offline';
     if (playing()) {
       held.clear();
       view?.pause();
       announce('Reconnecting…',60);
     }
     else if(dialog.open) toast('Reconnecting…');
-    setTimeout(connect,1300);
+    reconnectTimer=setTimeout(connect,2200);
   };
-  ws.onmessage = e => {
-    const m = JSON.parse(e.data);
-    if (m.type==='identity') {
-      me=m.id;
-      sessionStorage.setItem('ff-token',m.token);
-      if (invite) {
-        history.replaceState(null,'',location.pathname);
-        invite='';
-      }
-    } else if(m.type==='rooms') renderRooms(m.list);
-    else if(m.type==='error') toast(m.message);
-    else if(m.type==='settingsSaved') {
-      if (active==='settings' && room?.phase==='lobby') lobby();
-    } else if(m.type==='left') {
-      room=frame=me=previousPhase=null;
-      sessionStorage.removeItem('ff-token');
-      endField();
-      closeModal();
-      if(invite) showJoin();
-    } else if(m.type==='room') {
-      const wasHost=isHost();
-      room=m;
-      if(m.phase==='lobby') {
-        endField();
-        if(active==='settings') {
-          // Keep unsaved edits intact when players arrive, leave or reconnect.
-          if (!isHost() || !wasHost) showSettings();
-        } else lobby();
-        prepareView();
-      } else if(m.phase==='play') {
-        if(previousPhase!=='play') beginField();
-        if(paused()) { held.clear(); movement(); announce('Paused · Waiting for a friend to reconnect',60); }
-        else { announce('',0); movement(); }
-      } else if(m.phase==='end') {
-        if(previousPhase!=='end') audio.play(m.result.winner===room.role?'won':'lost');
-        result();
-      }
-      previousPhase=m.phase;
-    } else if(m.type==='frame') {
-      frame=m;
-      if(m.time<0) announce(room.role==='wolf'?'Eat the flock or survive until time runs out!':'Find every wolf before time runs out!',1.4);
-      if (playing()) { view?.update(m); updateHud(); }
-    } else if(m.type==='effect') {
-      audio.play(m.action);
-      view?.effect(m);
-      const wolf=room.role==='wolf';
-      if(m.action==='whistle') announce(wolf?'Whistle! Follow the flock to the shepherd.':'Whistle! Watch who comes running.',3);
-      if(m.action==='dog') announce(wolf?'Bark! Run away from the dog.':'The dog is scattering the flock!',3);
-      if(m.action==='eat') announce('A sheep disappeared!');
-      if(m.action==='shoot') announce(m.wolf?'A wolf was caught!':'That was a real sheep!');
-    }
-  };
+  ws.onmessage = e => receive(JSON.parse(e.data));
 }
+function receive(m) {
+  if(m.type==='end' && offline()) {
+    room.phase='end';
+    room.result=m;
+    audio.play(m.winner===room.role?'won':'lost');
+    return result();
+  }
+  if (m.type==='identity') {
+    me=m.id;
+    sessionStorage.setItem('ff-token',m.token);
+    if (invite) {
+      history.replaceState(null,'',location.pathname);
+      invite='';
+    }
+  } else if(m.type==='rooms') renderRooms(m.list);
+  else if(m.type==='error') toast(m.message);
+  else if(m.type==='settingsSaved') {
+    if (active==='settings' && room?.phase==='lobby') lobby();
+  } else if(m.type==='left') {
+    room=frame=me=previousPhase=null;
+    sessionStorage.removeItem('ff-token');
+    endField();
+    closeModal();
+    if(invite) showJoin();
+  } else if(m.type==='room') {
+    const wasHost=isHost();
+    room=m;
+    if(m.phase==='lobby') {
+      endField();
+      if(active==='settings') {
+        // Keep unsaved edits intact when players arrive, leave or reconnect.
+        if (!isHost() || !wasHost) showSettings();
+      } else lobby();
+      prepareView();
+    } else if(m.phase==='play') {
+      if(previousPhase!=='play') beginField();
+      if(paused()) { held.clear(); movement(); announce('Paused · Waiting for a friend to reconnect',60); }
+      else { announce('',0); movement(); }
+    } else if(m.phase==='end') {
+      if(previousPhase!=='end') audio.play(m.result.winner===room.role?'won':'lost');
+      result();
+    }
+    previousPhase=m.phase;
+  } else if(m.type==='frame') {
+    frame=m;
+    if(m.time<0) announce(room.role==='wolf'?'Eat the flock or survive until time runs out!':'Find every wolf before time runs out!',1.4);
+    if (playing()) { view?.update(m); updateHud(); }
+  } else if(m.type==='effect') {
+    audio.play(m.action);
+    view?.effect(m);
+    const wolf=room.role==='wolf';
+    if(m.action==='whistle') announce(wolf?'Whistle! Follow the flock to the shepherd.':'Whistle! Watch who comes running.',3);
+    if(m.action==='dog') announce(wolf?'Bark! Run away from the dog.':'The dog is scattering the flock!',3);
+    if(m.action==='eat') announce('A sheep disappeared!');
+    if(m.action==='shoot') announce(m.wolf?'A wolf was caught!':'That was a real sheep!');
+  }
+}
+window.addEventListener('online',connect);
+window.addEventListener('offline',()=>{
+  if(!offline() && !online) $('#connection').textContent='Offline';
+});
 connect();
 
 function closeModal(){
   if(active==='join' && online && !room) send('browse',{active:false});
   active='';
   dialog.close();
+  if(offline() && playing()) solo?.pause(document.hidden);
 }
 function modal(key, heading, content, close=true) {
   if (active==='join' && key!=='join' && !room && online) send('browse',{active:false});
   active=key;
+  if(offline() && playing()) solo?.pause(true);
   dialog.innerHTML = `${close?disk('close','Close'):''}<h2 id="heading">${heading}</h2>${content}<p id="error" class="error" role="alert"></p>`;
   if(!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
   dialog.querySelector(':focus')?.blur();
 }
 function dismiss() {
+  if(active==='solo') return leaveSolo();
   if (active==='lobby' || active==='end') return;
   if (active==='settings') return lobby();
   if (active==='help' && playing()) return gameMenu();
@@ -171,7 +214,7 @@ function showCreate() {
       ${option('private','Private','lock',privacy==='private','By code only')}</div>
     <p class="footnote">Roles are drawn at the start of each round.</p>
     <div class="actions">${button('Create Room','host','yellow','create')}</div>
-    <p class="footnote">Invite friends or practice with a bot in the lobby.</p>`);
+    <p class="footnote">Choose a map and invite friends in the lobby.</p>`);
 }
 function showJoin(){
   modal('join','Join Room',`
@@ -188,11 +231,12 @@ function showJoin(){
     enter('join',code);
   };
   if(online) send('browse',{active:true});
+  else if(!navigator.onLine) $('#rooms').textContent='Connect to the internet or choose Play Offline.';
 }
 function renderRooms(list) {
   if(active!=='join') return;
   $('#rooms').innerHTML = list.map(r=>`<button class="item" data-action="room" data-code="${r.code}">
-    ${icon('globe')}<strong>${escaped(r.host)}’s room</strong><small>${format(r.round ?? DEFAULT_SETTINGS.round)} · ${r.count}/${CAPACITY}</small>${icon('join')}</button>`).join('') ||
+    ${icon('globe')}<strong>${escaped(r.host)}’s room</strong><small>${MAPS[r.map]?.name??'Meadow'} · ${format(r.round ?? DEFAULT_SETTINGS.round)} · ${r.count}/${CAPACITY}</small>${icon('join')}</button>`).join('') ||
     `<div class="subpanel center"><p>No public rooms yet.</p><button class="minor" data-action="create">Create the first room</button></div>`;
 }
 function enter(type,code) {
@@ -201,19 +245,106 @@ function enter(type,code) {
   $('#name').value = name;
   send(type,{name, code, private:privacy==='private'});
 }
+function mapOptions() {
+  const edit=isHost();
+  return `<div class="map-heading">Map <span>${edit?'': 'Host chooses'}</span></div>
+    <div class="map-grid" role="group" aria-label="Map">${Object.entries(MAPS).map(([key,info])=>
+      `<button class="map-tile" data-action="map" data-key="${key}" aria-pressed="${key===room.map}" ${edit?'':'disabled'}>
+       ${mapArt(key)}<span>${info.name}</span></button>`).join('')}</div>`;
+}
+function roundButton() {
+  const custom=Object.keys(DEFAULT_SETTINGS).some(k=>rules()[k]!==DEFAULT_SETTINGS[k]);
+  return `<button class="room-settings" data-action="settings">
+      ${icon('clock')}<span>Round Settings</span>${custom?'<small>Custom</small>':''}
+      <b>${format(rules().round)}</b>${icon(isHost()?'pencil':'help')}
+    </button>`;
+}
+function openSolo() {
+  if(room) return;
+  clearTimeout(reconnectTimer);
+  if(ws) {
+    ws.onopen=ws.onmessage=ws.onclose=null;
+    ws.close();
+    ws=null;
+  }
+  online=false;
+  $('#connection').className='';
+  $('#connection').textContent='Offline mode';
+  me=0;
+  room={local:true,members:[{id:me}],phase:'lobby',settings:offlineSetup.settings,map:offlineSetup.map};
+  lobby();
+  prepareView();
+}
+function soloSetup() {
+  const {bots,difficulty}=offlineSetup;
+  const descriptions={easy:'Slow hunters and more mistakes.',normal:'Alert shepherds and wolves that blend in.',hard:'Quick hunters and wolves that rarely miss a call.'};
+  modal('solo','Play Offline',`
+    ${mapOptions()}
+    <div class="bot-count"><span>${icon('offline')} Bots</span>
+      <div class="stepper"><button class="step" data-action="bot-down" aria-label="Fewer bots" ${bots<=1?'disabled':''}>−</button>
+      <b id="bot-total">${bots}</b><button class="step" data-action="bot-up" aria-label="More bots" ${bots>=CAPACITY-1?'disabled':''}>+</button></div>
+    </div>
+    <div class="roster">${icon('shepherd')} ${Math.floor((bots+1)/2)} shepherd${bots>2?'s':''}<i></i>${icon('wolf')} ${Math.ceil((bots+1)/2)} ${bots>1?'wolves':'wolf'}<small>Including you</small></div>
+    <h3>Difficulty</h3><div class="levels" role="group" aria-label="Bot difficulty">${LEVELS.map(level=>
+      `<button data-key="${level}" data-action="level" aria-pressed="${level===difficulty}">${cap(level)}</button>`).join('')}</div>
+    <p class="level-note">${descriptions[difficulty]}</p>
+    ${roundButton()}
+    <div class="actions">${button('Start Game','start','yellow','play')}</div>`);
+}
+async function startSolo() {
+  if(solo || !offline() || room.phase!=='lobby') return;
+  const lobbyRoom=room;
+  const start=$('[data-action="start"]');
+  start.disabled=true;
+  try {
+    const [{createSolo}]=await Promise.all([import('./solo.js'),prepareView()]);
+    if(!view || room!==lobbyRoom || active!=='solo' || solo) return;
+    solo=createSolo(offlineSetup,receive);
+    room.role=solo.role;
+    room.members=solo.members;
+    room.phase='play';
+    beginField();
+    solo.start();
+    movement();
+  } catch(error) {
+    console.error(error);
+    toast('Could not start offline. Connect once and wait for Offline ready.');
+  } finally {start.disabled=false;}
+}
+function resetSolo() {
+  solo?.stop();
+  solo=null;
+  room.phase='lobby';
+  room.role=frame=null;
+  endField();
+  lobby();
+}
+function leaveSolo() {
+  solo?.stop();
+  solo=null;
+  room=frame=me=previousPhase=null;
+  endField();
+  closeModal();
+  $('#connection').textContent='Connecting';
+  connect();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!offline() || !playing()) return;
+  held.clear();
+  solo.pause(document.hidden || dialog.open);
+  if(!paused()) movement();
+});
+
 function lobby() {
+  if(offline()) return soloSetup();
   const group=room.members, alone=group.length===1;
   const ready = !group.some(p=>p.offline);
-  const custom=Object.keys(DEFAULT_SETTINGS).some(k=>rules()[k]!==DEFAULT_SETTINGS[k]);
   modal('lobby',room.private?'Private Room':'Public Room',`
     <button class="codebox" data-action="copy" title="Copy room code"><span>Room code</span><b id="roomcode">${room.code}</b>${icon('copy')}</button>
     <div class="split">${icon('shepherd')}${Math.max(1,Math.floor(group.length/2))} ${group.length>=4?'shepherds':'shepherd'}
     <i></i>${icon('wolf')}${Math.ceil(group.length/2)} ${group.length>2?'wolves':'wolf'}</div>
-    <p>Roles are drawn in secret.</p>
-    <button class="room-settings" data-action="settings">
-      ${icon('clock')}<span>Round Settings</span>${custom?'<small>Custom</small>':''}
-      <b>${format(rules().round)}</b>${icon(isHost()?'pencil':'help')}
-    </button>
+    ${mapOptions()}
+    ${roundButton()}
     <h3>Players · ${group.length}/${CAPACITY}</h3>
     <div class="list">${group.map((p,i)=>`<div class="item ${p.id===me?'self':''}">
     ${icon('sheep')}<strong>${escaped(p.name)}${p.id===me?' (you)':''}</strong>
@@ -274,15 +405,15 @@ function help(){
    <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). Click to shoot. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
    <p class="footnote"><kbd>Q</kbd> Whistle to gather the flock (${times.whistle}s). <kbd>F</kbd> Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
    <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and press <kbd>E</kbd> to eat a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>
-   ${room?'':'<p class="footnote">These are the defaults. Hosts can change timings in Round Settings.</p>'}
+   ${room?'':'<p class="footnote">Choose a map and edit Round Settings in the lobby. For offline games, open this page online once and wait for Offline ready.</p>'}
    <p class="footnote">Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys. The gold marker is you. Press <kbd>Esc</kbd> for the menu.</p>
    <div class="actions">${button('Got it','close','yellow','check')}</div>`);
 }
 function gameMenu(){
   held.clear();movement();
-  modal('gameMenu','Game Menu',`<p>The round continues while this menu is open.</p>
+  modal('gameMenu',offline()?'Paused':'Game Menu',`<p>${offline()?MAPS[room.map].name+' · '+offlineSetup.bots+(offlineSetup.bots===1?' bot · ':' bots · ')+cap(offlineSetup.difficulty):'The round continues while this menu is open.'}</p>
     <div class="actions">${button('Resume','close','yellow','play')}</div>
-    <div class="actions">${button('How to Play','help')}${button('Leave Room','leave','red')}</div>`);
+    <div class="actions">${button('How to Play','help')}${button(offline()?'Quit Game':'Leave Room','leave','red')}</div>`);
 }
 function result(){
   const {winner,reason,time,sheep}=room.result;
@@ -291,14 +422,15 @@ function result(){
    <div class="subpanel center"><h3 style="justify-content:center">${icon(winner)}${winner===room.role?'Victory!':'Defeat'}</h3>
    <p>${escaped(reason)}</p><p class="footnote">${format(time)} played · ${sheep} sheep left</p></div>
    ${!isHost()?'<p class="footnote">Waiting for the host to return to the lobby…</p>':''}
-   <div class="actions">${button('Leave','leave')}${isHost()?button('Back to Lobby','again','yellow'):''}</div>`,false);
+   <div class="actions">${button('Leave','leave')}${isHost()?button(offline()?'Play Again':'Back to Lobby','again','yellow'):''}</div>`,false);
 }
 
 function prepareView() {
   viewPromise ||= import('./view.js').then(mod => {
     view = mod.createView(field, target=>act('shoot',target));
-    if (playing()) { view.start(); if(frame) view.update(frame); movement(); }
+    if (playing()) { view.start(room.map); if(frame) view.update(frame); movement(); }
   }).catch(e=>{ console.error(e); viewPromise=null; toast('3D graphics could not load. Enable WebGL 2 and reload.'); });
+  return viewPromise;
 }
 function beginField() {
   closeModal();
@@ -318,7 +450,8 @@ function beginField() {
       skill('eat','Eat sheep','E','yellow'):
       skill('whistle','Whistle','Q','blue')+skill('dog','Call dog','F','')+
       '<span class="hint" id="shoot">'+icon('shoot')+'<span>Click to shoot</span></span>'}</div>`;
-  if (view) view.start();
+  field.setAttribute('aria-label',MAPS[room.map]?.name ?? 'Meadow');
+  if (view) view.start(room.map);
   else prepareView();
 }
 function endField() {
@@ -359,7 +492,7 @@ function act(action,target) {
   send('action',{action,target});
 }
 function movement() {
-  if(!playing() || !online) return;
+  if(!playing() || (!online && !offline())) return;
   if(paused()) { held.clear(); view?.pause(); return; }
   const down = (a,b) => Number(held.has(a)||held.has(b));
   const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft');
@@ -389,6 +522,15 @@ document.addEventListener('click', async e=>{
     case 'full':
       try{if(document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen();}
       catch{toast('Use your browser’s fullscreen shortcut.');}
+      break;
+    case 'offline':openSolo();break;
+    case 'bot-up':case 'bot-down':
+      offlineSetup.bots=Math.max(1,Math.min(CAPACITY-1,offlineSetup.bots+(key==='bot-up'?1:-1)));
+      soloSetup();break;
+    case 'level':offlineSetup.difficulty=el.dataset.key;soloSetup();break;
+    case 'map':
+      if(offline()) { room.map=offlineSetup.map=el.dataset.key; soloSetup(); }
+      else send('map',{map:el.dataset.key});
       break;
     case 'create':showCreate(); break;
     case 'join':showJoin();break;

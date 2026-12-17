@@ -1,4 +1,5 @@
 const paths = {
+  offline:'<rect x="3" y="6" width="18" height="14" rx="5"/><path d="M12 6V3m-5 9h.3m9.4 0h.3M9 16h6" stroke-width="2.8"/>',
   sound:'<path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6m2.6-9a8.1 8.1 0 0 1 0 12"/>',
   mute:'<path fill="currentColor" d="M3 9h4l5-4v14l-5-4H3z"/><path d="m16 10 5 5m0-5-5 5"/>',
   full:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" stroke-width="3.2"/>',
@@ -70,4 +71,19 @@ export function title() {
       ${row('url(#cream)','url(#gold)',0,'none',3)}
     </g>
   </svg>`;
+}
+
+// Small landscape illustrations for the shared map selector.
+export function mapArt(id) {
+  const skies={meadow:'#7cd8f2',winter:'#99beeb',farm:'#ffcb79',moon:'#352f69'};
+  const hills={meadow:['#79bf58','#b2db4a'],winter:['#afd9f0','#f5fcff'],farm:['#e99842','#ffcf57'],moon:['#8077aa','#b2acd7']};
+  const [far,near]=hills[id];
+  const pine=(x,y,k)=>`<g transform="translate(${x} ${y}) scale(${k})"><path d="M-3 2h6v-12h-6" fill="#6c4553"/><path d="M0-47-15-20h6l-12 16h42L9-20h6Z" fill="#387975"/><path d="M0-47-14-22q9 3 12-2 8 6 16 2Z M-10-18-20-6Q-9-3-4-8 5-4 19-7L9-18Q0-14-10-18" fill="white"/></g>`;
+  const art={
+    meadow:'<path d="M0 47 115 40" stroke="#a85a38" stroke-width="6" stroke-dasharray="3 14"/><path d="M0 46 114 39" stroke="#fbd488" stroke-width="3"/><rect x="34" y="25" width="6" height="25" rx="2" fill="#a76532"/><g fill="#3d953f"><circle cx="26" cy="28" r="11"/><circle cx="42" cy="25" r="15"/></g><path d="M15 28a11 11 0 0 1 11-12A14 14 0 0 1 53 19Q36 27 15 28" fill="#88cd39"/><g fill="#fff7d9"><circle cx="15" cy="53" r="2"/><circle cx="66" cy="48" r="2"/><circle cx="84" cy="54" r="2"/></g>',
+    winter:pine(12,40,.6)+pine(77,44,.78)+pine(47,50,1)+'<path d="M14 56q21-7 47 0" fill="#b9e7f7"/><g fill="white"><circle cx="13" cy="8" r="2"/><circle cx="33" cy="20" r="2"/><circle cx="60" cy="10" r="1.8"/><circle cx="93" cy="27" r="2.5"/></g>',
+    farm:'<path d="M62 41V19q9-12 17 0v22" fill="#a96e59"/><path d="M60 20q10-18 21 0" fill="#74617a"/><path d="M18 47V26L38 9 58 26V47" fill="#d84732"/><path d="M14 28 23 14 38 7 53 14 63 28" stroke="#59343b" stroke-width="5" fill="none"/><path d="M26 46V30H47V46L26 30M47 30 26 46M17 27H59" stroke="#fff4cd" stroke-width="3" fill="none"/><path d="M0 54H100" stroke="#eb932f" stroke-width="6" stroke-dasharray="3 7"/>',
+    moon:'<path d="M23 23 14 47M27 23 38 47" stroke="#f4ac60" stroke-width="4"/><rect x="16" y="18" width="21" height="19" rx="5" fill="#ffe4ac"/><rect x="20" y="20" width="13" height="7" rx="2" fill="#56bcdd"/><circle cx="68" cy="16" r="11" fill="#76cced"/><path d="M61 11q8 4 11-3l5 8-9 8Z" fill="#aee27d"/><g fill="#fff"><circle cx="9" cy="13" r="1.5"/><circle cx="48" cy="21" r="1.6"/><circle cx="35" cy="7" r="1.3"/><circle cx="90" cy="30" r="1.5"/></g><g fill="#79749d"><ellipse cx="59" cy="48" rx="12" ry="4"/><ellipse cx="90" cy="53" rx="6" ry="2"/></g>'
+  };
+  return `<svg viewBox="0 0 100 60" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="60" fill="${skies[id]}"/>${id==='moon'?'':'<circle cx="74" cy="13" r="9" fill="#fff4b5"/><path d="M-5 14Q9-2 25 14" fill="#fffbe4"/>'}<path d="M0 24Q23 18 54 35Q87 20 100 28V60H0Z" fill="${far}"/><path d="M0 34Q43 48 100 31V60H0Z" fill="${near}"/>${art[id]}</svg>`;
 }

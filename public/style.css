@@ -168,3 +168,50 @@ dialog:has(.room-settings) h2,dialog:has(#timings) h2{margin-bottom:12px}
   .timing{font-size:15px;gap:5px}.timing svg{width:19px}.cooldowns{padding:0 8px}.stepper{gap:4px}
   .duration,.room-settings{font-size:16px;padding:9px 8px;gap:5px}.duration label{font-size:13px}.duration small{font-size:11px}
   #timings input{width:44px;font-size:17px}.room-settings small{display:none}}
+
+/* Map and bot selection */
+.mint{--from:#a7f69d;--to:#61dca8;--edge:#2ba277}
+#menu .chunk{height:calc(4.75 * var(--scale))}
+#menu .chunk+.chunk{margin-top:calc(1.34 * var(--scale))}
+#menu .chunk.how{height:calc(3.84 * var(--scale))}
+#saved:not(:empty){padding:.4em .8em;background:#23463087;border-radius:2em;font-size:.94em}
+dialog:has(.map-grid){width:min(520px,95vw);padding-block:21px 24px}
+dialog:has(.map-grid) h2{margin-bottom:14px}
+.map-heading,.roster,.bot-count,.bot-count>span,.levels{display:flex;align-items:center;gap:8px}
+.map-heading{font:600 19px Fredoka;justify-content:space-between;margin:12px 0 7px}
+.map-heading span,.roster small{font:800 13px Nunito;color:#805742}
+.map-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.map-tile{border-radius:15px;border:2px solid #bb9164;background:#fffdf1;overflow:hidden;position:relative;font:600 17px Fredoka}
+.map-tile svg{width:100%;height:58px}
+.map-tile span{display:block;padding:4px 0 6px}
+.map-tile:disabled{opacity:1;filter:none}
+.map-tile[aria-pressed=true],.levels [aria-pressed=true]{color:#402b32;background:#ffcf4a;border-color:var(--ink);box-shadow:inset 0 -3px #d58b2e}
+.map-tile[aria-pressed=true]:after{content:'✓';position:absolute;right:4px;top:4px;color:#ffe469;font:800 14px/20px Nunito;width:20px;border-radius:50%;background:var(--ink)}
+.map-tile:hover:enabled,.levels button:hover{border-color:var(--ink)}
+.bot-count{margin:16px 0 0;background:#ffebba;border:2px solid #cfa068;border-radius:16px 16px 0 0;justify-content:space-between;padding:10px 14px;font:600 20px Fredoka}
+#bot-total{width:36px;font:400 26px Lilita}
+.roster{padding:7px 12px;border:2px solid #cfa068;border-top:none;background:#fffdf2;border-radius:0 0 16px 16px;font:600 16px Fredoka;gap:6px}
+.roster svg,.roster img{width:27px;height:27px}
+.roster i{border-left:1px solid #bd936a;height:17px;margin-inline:4px}
+.roster small{margin-left:auto}
+.levels button{flex:1;background:#fffdf3;border:2px solid #bf986f;border-radius:13px;font:600 18px Fredoka;padding:8px 0 10px}
+.level-note{margin-top:7px;font-size:14px}
+dialog:has(.map-grid) h3{margin:15px 0 8px}
+dialog:has(.map-grid) .split{margin:9px 0 0;font-size:16px}
+dialog:has(.map-grid) .split svg,dialog:has(.map-grid) .split img{width:28px;height:28px}
+dialog:has(.map-grid) .list{max-height:clamp(96px,calc(92dvh - 566px),215px)}
+dialog:has(.map-grid) .footnote{margin:8px 0 0}
+dialog:has(.map-grid) .minor{margin-top:12px}
+dialog:has(.map-grid) .actions{margin-top:15px}
+dialog:has(.map-grid) .room-settings{margin-top:13px}
+@media(max-height:760px){
+ dialog:has(.map-grid){padding-block:14px 18px}
+ dialog:has(.map-grid) h2{font-size:31px;margin-bottom:9px}
+ .map-tile svg{height:47px}
+ dialog:has(.map-grid) h3,.map-heading{margin:9px 0 5px}
+ dialog:has(.map-grid) .footnote{font-size:14px}
+}
+@media(max-width:465px){
+ .map-grid{gap:4px}.map-tile{font-size:14px}.map-tile svg{height:44px}
+ .roster{font-size:14px}.roster small{font-size:11px}
+}
