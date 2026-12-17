@@ -55,7 +55,8 @@ Rooms live in one server process. A disconnected player has 30 seconds to return
 
 - `server.js` handles hosting, lobby membership, random roles and reconnections.
 - `game.js` runs the simulation and sends a separate view of the match to each player.
-- `public/view.js` draws the animated meadow and characters using Three.js.
+- `public/view.js` draws the animated meadow and characters using Three.js. Slow devices reuse cached views of the same 3D models.
+- `public/motion.js` predicts local movement between server updates and smooths the rest of the flock. The server decides the final positions and action results.
 - `public/rules.js` contains game balance settings.
 - `test/` covers match rules and multiplayer room behavior.
 

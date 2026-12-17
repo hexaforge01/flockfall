@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED } from './public/rules.js';
+import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED, move } from './public/rules.js';
 
 const id = () => randomBytes(6).toString('hex');
 const random = (r) => (2 * Math.random() - 1) * r;
@@ -11,13 +11,6 @@ const byDistance = a => (b, c) => distance(a, b) - distance(a, c);
 const round = n => Math.round(n * 100) / 100;
 const towards = (a, b) => ({ x: b.x - a.x, z: b.z - a.z });
 
-function move(a, dx, dz, speed, dt) {
-  const k = speed * dt / Math.max(.001, Math.hypot(dx, dz));
-  a.x = limit(a.x + dx * k, FIELD.x);
-  a.z = limit(a.z + dz * k, FIELD.z);
-  if (dx || dz) a.angle = Math.atan2(dx, dz);
-}
-
 function walk(a, dest, speed, dt) {
   const d = towards(a, dest);
   move(a, d.x, d.z, Math.min(speed, Math.hypot(d.x, d.z) / dt), dt);
@@ -27,7 +20,8 @@ function unit(type, at, owner) {
   return {
     id: id(), type, ...at, owner, alive: true, angle: random(Math.PI),
     coat: pick([0, 0, 0, 1, 1, 2, 3]), rest: Math.random() * 2,
-    input: [0, 0], cooldown: {shoot: 0, dog: 0, whistle: 0, eat: 0}
+    input: [0, 0], changes: [], ack: 0, since: 0,
+    cooldown: {shoot: 0, dog: 0, whistle: 0, eat: 0}
   };
 }
 
@@ -95,6 +89,38 @@ export class Match {
     u.alive = false;
     this.characters.delete(player);
     this.check();
+  }
+
+  // Record transitions at server receipt time so even taps shorter than one
+  // simulation step count. Clients supply direction and a receipt ID only.
+  steer(player, x, z, seq, offset) {
+    const a=this.characters.get(player);
+    if (!a?.alive || this.winner) return;
+    a.changes.push({x,z,seq,offset});
+  }
+
+  resetInputs() {
+    for (const a of this.characters.values()) {
+      a.changes.length=0;
+      a.input=[0,0];
+      a.ack=0;
+      a.since=Math.max(0,this.time);
+    }
+  }
+
+  advancePlayer(a,dt) {
+    const start=this.time-dt;
+    let cursor=Math.max(0,start);
+    for (const change of a.changes) {
+      const at=Math.max(cursor, Math.min(this.time,start+change.offset));
+      if (at>cursor) move(a,...a.input,SPEED[a.type],at-cursor);
+      a.input=[change.x,change.z];
+      a.ack=change.seq;
+      a.since=at;
+      cursor=at;
+    }
+    a.changes.length=0;
+    if (this.time>cursor) move(a,...a.input,SPEED[a.type],this.time-cursor);
   }
 
   action(player, action, target) {
@@ -190,7 +216,10 @@ export class Match {
   tick(dt) {
     if (this.winner) return;
     this.time = Math.min(this.settings.round, this.time + dt);
-    if (this.time < 0) return;
+    if (this.time < 0) {
+      for (const a of this.characters.values()) if (a.changes.length) this.advancePlayer(a,dt);
+      return;
+    }
     // Resolve survival before a bot or any other action can change the result.
     if (this.time >= this.settings.round) return this.check();
     if (this.call && this.time >= this.call.until) {
@@ -212,7 +241,7 @@ export class Match {
       if (!a.alive || this.winner) continue;
       if (a.bot) this.bot(a, dt);
       else if (a.type === 'sheep') this.roam(a, dt);
-      else move(a, ...a.input, SPEED[a.type], dt);
+      else this.advancePlayer(a,dt);
     }
     // Gentle separation keeps the flock targetable, including during a whistle.
     for (let i = 0; i < all.length; i++) {
@@ -242,7 +271,8 @@ export class Match {
     if (this.dog) all.push(this.dog);
     return {
       type:'frame', time:round(this.time), secondsLeft:Math.ceil(this.settings.round - Math.max(0, this.time)),
-      you:you.id, sheep:this.living('sheep').length,
+      you:you.id, ack:you.ack, heldMs:Math.max(0,Math.round((this.time-you.since)*1000)),
+      sheep:this.living('sheep').length,
       wolves:this.living('wolf').length, call:this.call?.action, remaining,
       team:you.type === 'wolf' ? this.living('wolf').map(b => b.id) : undefined,
       units:all.map(a => [a.id, a.type === 'wolf' ? 'sheep' : a.type,

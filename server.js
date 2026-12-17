@@ -24,7 +24,7 @@ function staticSite() {
     const data = readFileSync(new URL(file, import.meta.url));
     assets.set('/' + name, {data, type:types[extname(name)]});
   }
-  for (const name of ['index.html','style.css','app.js','rules.js','meadow.webp','icon.svg','view.js','icons.js','sound.js'])
+  for (const name of ['index.html','style.css','app.js','motion.js','rules.js','meadow.webp','icon.svg','view.js','icons.js','sound.js'])
     load(name, 'public/' + name);
   for (const name of ['three.module.js','three.core.js'])
     load(name, 'node_modules/three/build/' + name);
@@ -178,7 +178,10 @@ export function makeServer() {
     }
     if (r.phase !== 'play') return;
     if (m.type === 'move') {
-      if ([m.x, m.z].every(v => [1,0,-1].includes(v))) r.match.characters.get(p.id).input = [m.x, m.z];
+      if (!r.players.some(q=>!q.ws) && [m.x, m.z].every(v => [1,0,-1].includes(v))) {
+        const seq=Number.isSafeInteger(m.seq) && m.seq>0 ? m.seq : 0;
+        r.match.steer(p.id,m.x,m.z,seq,(performance.now()-last)/1000);
+      }
     } else if (m.type === 'action' && typeof m.action === 'string' && !r.players.some(q => !q.ws)) {
       const reason = r.match.action(p.id, m.action, m.target);
       if (reason) error(reason);
@@ -202,7 +205,7 @@ export function makeServer() {
       if (!p || p.ws !== ws) return;
       p.ws = null;
       p.until = Date.now() + 30000;
-      if (p.room.phase === 'play') p.room.match.characters.get(p.id).input = [0, 0];
+      if (p.room.phase === 'play') p.room.match.resetInputs();
       update(p.room);
     });
   });
