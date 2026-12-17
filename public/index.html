@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#83ccdb">
+  <meta name="description" content="Whistle for the flock or hide in plain sight. Play Flockfall, a 3D multiplayer game of shepherds and wolves.">
+  <title>Flockfall</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="preload" href="/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/meadow.webp" as="image">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="landscape"></div>
+  <main id="menu"></main>
+  <section id="field" hidden aria-label="Meadow">
+    <div id="hud"></div>
+    <div id="announce" role="status"></div>
+    <div id="countdown"></div>
+  </section>
+  <div id="tools"></div>
+  <footer><span id="connection" role="status">Connecting</span><span>v1.0</span></footer>
+  <dialog aria-labelledby="heading" id="modal"></dialog>
+  <div id="toast" role="alert"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
