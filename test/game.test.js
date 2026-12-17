@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../game.js';
 import { deal } from '../server.js';
-import { CAPACITY, COUNTDOWN, DELAY, ROUND_SECONDS } from '../public/rules.js';
+import { CAPACITY, COUNTDOWN, DELAY, ROUND_SECONDS, teamSizes } from '../public/rules.js';
 
 const setup = (roles=['shepherd','wolf']) => {
   const game=new Match(roles.map((role,id)=>({role,id})),()=>{});
@@ -10,13 +10,18 @@ const setup = (roles=['shepherd','wolf']) => {
   return game;
 };
 
-test('every room size deals half the players as shepherds, rounded down',()=>{
+test('role previews and random deals match the 30/70 split at every room size',()=>{
+  const expected=[[1,1],[1,2],[1,3],[2,3],[2,4],[2,5],[2,6]];
+  assert.deepEqual(teamSizes(1),{shepherds:1,wolves:1}); // practice
+  assert.equal(expected.length,CAPACITY-1);
   for(let n=2;n<=CAPACITY;n++){
+    const [shepherds,wolves]=expected[n-2];
+    assert.deepEqual(teamSizes(n),{shepherds,wolves});
     const group=Array.from({length:n},(_,i)=>({id:i}));
     for(let i=0;i<20;i++){
       const draw=deal(group);
-      assert.equal(draw.filter(p=>p.role==='shepherd').length,Math.floor(n/2));
-      assert.equal(draw.filter(p=>p.role==='wolf').length,Math.ceil(n/2));
+      assert.equal(draw.filter(p=>p.role==='shepherd').length,shepherds);
+      assert.equal(draw.filter(p=>p.role==='wolf').length,wolves);
       assert.equal(new Set(draw.map(p=>p.id)).size,n);
     }
   }

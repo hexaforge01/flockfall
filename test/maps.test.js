@@ -7,6 +7,7 @@ import { deal } from '../server.js';
 
 test('all offline counts deal balanced roles and create real sheep separately',()=>{
   for(let bots=1;bots<CAPACITY;bots++) {
+    const shepherds=bots+1<=4?1:2;
     for(const difficulty of LEVELS) for(const map of Object.keys(MAPS)) {
       let frame;
       const solo=createSolo({bots,difficulty,map,settings:DEFAULT_SETTINGS},m=>frame=m);
@@ -15,9 +16,9 @@ test('all offline counts deal balanced roles and create real sheep separately',(
         assert.equal(solo.members.length,bots+1);
         assert.equal(solo.members.filter(p=>p.bot).length,bots);
         assert.equal(frame.map,map);
-        assert.equal(frame.wolves,Math.ceil((bots+1)/2));
+        assert.equal(frame.wolves,bots+1-shepherds);
         assert.equal(frame.sheep,12+2*(frame.wolves-1));
-        assert.equal(frame.units.filter(u=>u[1]==='shepherd').length,Math.floor((bots+1)/2));
+        assert.equal(frame.units.filter(u=>u[1]==='shepherd').length,shepherds);
         assert.equal(frame.team?.includes(frame.you)??false,solo.role==='wolf');
       } finally {solo.stop();}
     }
