@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { makeServer } from '../server.js';
+import { DEFAULT_SETTINGS } from '../public/rules.js';
 
 async function setup(t) {
   const server=makeServer();
@@ -93,4 +94,50 @@ test('five sockets, two shepherds, three masked wolves, reconnection, win and re
   clients[owner.indexOf(end.members[0].id)].send('again');
   const reset=await clients[hunter].next('room',r=>r.phase==='lobby' && r.members.length===2 && !r.role && r.result===null);
   assert.equal(reset.code,code);
+});
+
+test('only the lobby host may save valid settings and they persist for the room',async t=>{
+  const connect=await setup(t);
+  const [host,guest,other]=await Promise.all([connect(),connect(),connect()]);
+  host.send('create',{private:false,name:'Host'});
+  const {code,settings:defaults}=await host.next('room');
+  assert.deepEqual(defaults,DEFAULT_SETTINGS);
+  guest.send('join',{code,name:'Guest'});
+  await host.next('room',r=>r.members.length===2);
+  const custom={round:30,whistle:1,dog:900,shoot:4,miss:6,eat:8};
+  guest.send('settings',{settings:custom});
+  assert.match((await guest.next('error')).message,/host/);
+  for(const invalid of [null,{}, {...custom,round:29}, {...custom,round:1801}, {...custom,dog:0},
+    {...custom,shoot:901}, {...custom,miss:1.5}, {...custom,eat:'3'}, {...custom,extra:1}]) {
+    host.send('settings',{settings:invalid});
+    assert.match((await host.next('error')).message,/round time/);
+  }
+  other.send('browse',{active:true});
+  assert.equal((await other.next('rooms')).list[0].round,300);
+  host.send('settings',{settings:custom});
+  await host.next('settingsSaved');
+  for(const c of [host,guest]) {
+    const changed=await c.next('room',r=>r.settings.round===30);
+    assert.deepEqual(changed.settings,custom);
+  }
+  await other.next('rooms',r=>r.list[0]?.round===30);
+  other.send('create',{private:true});
+  assert.deepEqual((await other.next('room')).settings,defaults);
+  host.send('start');
+  const start=await guest.next('room',r=>r.phase==='play');
+  assert.deepEqual(start.settings,custom);
+  assert.equal((await guest.next('frame')).secondsLeft,30);
+  host.send('settings',{settings:defaults});
+  assert.match((await host.next('error')).message,/lobby/);
+  host.send('leave');
+  await guest.next('room',r=>r.phase==='end');
+  guest.send('again');
+  const lobby=await guest.next('room',r=>r.phase==='lobby' && r.members.length===1);
+  assert.deepEqual(lobby.settings,custom);
+  guest.send('settings',{settings:defaults});
+  await guest.next('settingsSaved');
+  guest.send('start');
+  const practice=await guest.next('room',r=>r.phase==='play');
+  assert.ok(practice.practice);
+  assert.deepEqual(practice.settings,defaults);
 });

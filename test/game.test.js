@@ -138,3 +138,33 @@ test('wolves eat nearby sheep one at a time and win with none left',()=>{
   }
   assert.equal(game.winner,'wolf');
 });
+
+test('each match uses its own round duration and all five cooldowns',()=>{
+  const settings={round:45, whistle:8, dog:2, shoot:7, miss:13, eat:3};
+  const players=['shepherd','wolf','wolf'].map((role,id)=>({id,role}));
+  const game=new Match(players,()=>{},settings);
+  settings.round=60;
+  game.time=0;
+  assert.equal(game.snapshot(0).secondsLeft,45);
+  game.action(0,'dog');
+  assert.equal(game.snapshot(0).remaining.dog,2);
+  game.time=1.99;
+  game.tick(.05);
+  assert.equal(game.dog,null);
+  game.action(0,'whistle');
+  assert.equal(game.snapshot(0).remaining.whistle,8);
+  game.action(0,'shoot',game.living('sheep')[0].id);
+  assert.equal(game.snapshot(0).remaining.shoot,13);
+  game.time=16;
+  game.action(0,'shoot',game.characters.get(1).id);
+  assert.equal(game.snapshot(0).remaining.shoot,7);
+  const wolf=game.characters.get(2);
+  Object.assign(game.living('sheep')[0],{x:wolf.x,z:wolf.z});
+  game.action(2,'eat');
+  assert.equal(game.snapshot(2).remaining.eat,3);
+  game.time=44.99;
+  game.tick(.05);
+  assert.equal(game.winner,'wolf');
+  assert.equal(game.time,45);
+  assert.equal(setup().snapshot(0).secondsLeft,300);
+});
