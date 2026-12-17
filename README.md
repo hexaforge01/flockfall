@@ -13,10 +13,12 @@ A 3D game of hidden wolves and watchful shepherds for 2–8 friends on desktop b
 | Who | Controls | Goal |
 | --- | --- | --- |
 | Everyone | WASD or arrows to move, Esc for menu | Watch how the flock moves. |
-| Shepherd | Q to whistle, F to call the dog, click a sheep to shoot | Find every wolf before the last real sheep disappears. |
-| Wolf | E to eat the nearest sheep in range | Follow the whistle, run from the dog, and quietly eat the flock. |
+| Shepherd | Q to whistle, F to call the dog, click a sheep to shoot | Catch every wolf before time runs out and while at least one real sheep remains. |
+| Wolf | E to eat the nearest sheep in range | Eat the whole flock or keep at least one wolf alive until the clock reaches zero. |
 
-A whistle gathers the flock and recharges in 12 seconds. The dog scatters the sheep and recharges after 15 minutes per shepherd. Shooting a wolf takes 4 seconds to reload. Hitting a real sheep removes it and costs 9 seconds. A wolf can eat once every 7 seconds.
+Both teams see the same five-minute countdown. It begins after the three-second start signal, pauses while a player reconnects, and resets each round. If even one wolf survives at 0:00, the whole wolf team wins.
+
+A whistle gathers the flock and recharges in 12 seconds. The dog scatters the sheep and recharges after 15 seconds per shepherd. Shooting a wolf takes 4 seconds to reload. Hitting a real sheep removes it and costs 9 seconds. A wolf can eat once every 7 seconds.
 
 ## Local game
 

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { FIELD, BITE_RANGE, DELAY, COUNTDOWN, SPEED } from './public/rules.js';
+import { FIELD, BITE_RANGE, DELAY, COUNTDOWN, ROUND_SECONDS, SPEED } from './public/rules.js';
 
 const id = () => randomBytes(6).toString('hex');
 const random = (r) => (2 * Math.random() - 1) * r;
@@ -85,6 +85,7 @@ export class Match {
     if (!this.living('wolf').length) this.end('shepherd', 'All disguised wolves are out.');
     else if (!this.living('shepherd').length) this.end('wolf', 'The last shepherd left the meadow.');
     else if (!this.living('sheep').length) this.end('wolf', 'The last sheep is gone.');
+    else if (this.time >= ROUND_SECONDS) this.end('wolf', 'Time’s up! A wolf survived.');
   }
 
   leave(player) {
@@ -187,8 +188,10 @@ export class Match {
 
   tick(dt) {
     if (this.winner) return;
-    this.time += dt;
+    this.time = Math.min(ROUND_SECONDS, this.time + dt);
     if (this.time < 0) return;
+    // Resolve survival before a bot or any other action can change the result.
+    if (this.time >= ROUND_SECONDS) return this.check();
     if (this.call && this.time >= this.call.until) {
       if (this.call.source.bot) {
         for (const b of this.living()) {
@@ -233,11 +236,12 @@ export class Match {
   snapshot(player) {
     const you = this.characters.get(player);
     const remaining = {};
-    for (const [key, t] of Object.entries(you.cooldown)) remaining[key] = round(Math.max(0, t - Math.max(0, this.time)));
+    for (const [key, t] of Object.entries(you.cooldown)) remaining[key] = Math.ceil(Math.max(0, t - Math.max(0, this.time)));
     const all = this.living();
     if (this.dog) all.push(this.dog);
     return {
-      type:'frame', time:round(this.time), you:you.id, sheep:this.living('sheep').length,
+      type:'frame', time:round(this.time), secondsLeft:Math.ceil(ROUND_SECONDS - Math.max(0, this.time)),
+      you:you.id, sheep:this.living('sheep').length,
       wolves:this.living('wolf').length, call:this.call?.action, remaining,
       team:you.type === 'wolf' ? this.living('wolf').map(b => b.id) : undefined,
       units:all.map(a => [a.id, a.type === 'wolf' ? 'sheep' : a.type,
