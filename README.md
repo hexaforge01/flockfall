@@ -23,7 +23,7 @@ Choose a map before each game. The online host controls the selection. Everyone 
 
 1. Enter a nickname and choose **Create Room**. A public room appears in the directory. A private room requires a six-character code or an invite link.
 2. Friends choose **Join Room** and select a listing or enter the code. The host starts the game when everyone is in the lobby.
-3. Each round, the server shuffles players and assigns half, rounded down, as shepherds. Everyone else is a hidden wolf. With five people, two are shepherds and three are wolves among 16 computer-controlled sheep.
+3. Each round, the game randomly assigns about 30% of players to be shepherds and the other 70% to be hidden wolves. It rounds to the nearest whole shepherd, with a minimum of one. Groups of 2–4 have one shepherd and groups of 5–8 have two. Bots count toward the split. Ordinary sheep do not.
 4. The gold marker shows your character. Wolves see a blue ring around fellow wolves and a white ring on a sheep within eating range. The shepherd sees the whole flock without wolf markers.
 5. After a round the host can take the group back to the lobby. The next round draws fresh roles.
 

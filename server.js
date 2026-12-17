@@ -53,7 +53,7 @@ function staticSite() {
   };
 }
 
-// Draw without replacement so the extra player in an odd group joins the wolves.
+// Online games use the same team sizes as offline games, with a server-side shuffle.
 export function deal(players) {
   return dealRoles(players, randomInt);
 }
