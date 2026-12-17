@@ -1,5 +1,5 @@
 import { title, icon, mapArt } from './icons.js';
-import { MAPS, LEVELS, CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings } from './rules.js';
+import { MAPS, LEVELS, teamSizes, CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings } from './rules.js';
 import * as audio from './sound.js';
 
 const $ = selector => document.querySelector(selector);
@@ -275,6 +275,11 @@ function openSolo() {
   lobby();
   prepareView();
 }
+function teamPreview(count) {
+  const {shepherds,wolves}=teamSizes(count);
+  return `${icon('shepherd')} ${shepherds} ${shepherds===1?'shepherd':'shepherds'}<i></i>
+    ${icon('wolf')} ${wolves} ${wolves===1?'wolf':'wolves'}`;
+}
 function soloSetup() {
   const {bots,difficulty}=offlineSetup;
   const descriptions={easy:'Slow hunters and more mistakes.',normal:'Alert shepherds and wolves that blend in.',hard:'Quick hunters and wolves that rarely miss a call.'};
@@ -284,7 +289,7 @@ function soloSetup() {
       <div class="stepper"><button class="step" data-action="bot-down" aria-label="Fewer bots" ${bots<=1?'disabled':''}>−</button>
       <b id="bot-total">${bots}</b><button class="step" data-action="bot-up" aria-label="More bots" ${bots>=CAPACITY-1?'disabled':''}>+</button></div>
     </div>
-    <div class="roster">${icon('shepherd')} ${Math.floor((bots+1)/2)} shepherd${bots>2?'s':''}<i></i>${icon('wolf')} ${Math.ceil((bots+1)/2)} ${bots>1?'wolves':'wolf'}<small>Including you</small></div>
+    <div class="roster">${teamPreview(bots+1)}<small>Including you</small></div>
     <h3>Difficulty</h3><div class="levels" role="group" aria-label="Bot difficulty">${LEVELS.map(level=>
       `<button data-key="${level}" data-action="level" aria-pressed="${level===difficulty}">${cap(level)}</button>`).join('')}</div>
     <p class="level-note">${descriptions[difficulty]}</p>
@@ -341,8 +346,7 @@ function lobby() {
   const ready = !group.some(p=>p.offline);
   modal('lobby',room.private?'Private Room':'Public Room',`
     <button class="codebox" data-action="copy" title="Copy room code"><span>Room code</span><b id="roomcode">${room.code}</b>${icon('copy')}</button>
-    <div class="split">${icon('shepherd')}${Math.max(1,Math.floor(group.length/2))} ${group.length>=4?'shepherds':'shepherd'}
-    <i></i>${icon('wolf')}${Math.ceil(group.length/2)} ${group.length>2?'wolves':'wolf'}</div>
+    <div class="split">${teamPreview(group.length)}</div>
     ${mapOptions()}
     ${roundButton()}
     <h3>Players · ${group.length}/${CAPACITY}</h3>
@@ -401,7 +405,7 @@ function showSettings(values=rules()) {
 function help(){
   const times=rules();
   modal('help','How to Play',`
-   <p style="margin-bottom:14px">Roles are random. Half the players are shepherds, rounded down. Everyone else is a wolf disguised among computer-controlled sheep.</p>
+   <p style="margin-bottom:14px">Each round, about 30% of players become shepherds and 70% become hidden wolves. The game picks roles at random, with at least one shepherd. Ordinary sheep are computer-controlled.</p>
    <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). Click to shoot. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
    <p class="footnote"><kbd>Q</kbd> Whistle to gather the flock (${times.whistle}s). <kbd>F</kbd> Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
    <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and press <kbd>E</kbd> to eat a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>

@@ -51,11 +51,19 @@ export function clearRocks(a) {
   return a;
 }
 
+// Include the practice bot in a one-person lobby. Five players round up to two shepherds.
+export function teamSizes(count) {
+  const players=Math.max(2,count);
+  const shepherds=Math.max(1,Math.round(players*.30));
+  return {shepherds,wolves:players-shepherds};
+}
+
 export function dealRoles(players, index) {
   const deck=[...players];
   for(let i=deck.length-1;i>0;i--) {
     const j=index(i+1);
     [deck[i],deck[j]]=[deck[j],deck[i]];
   }
-  return deck.map((p,i)=>({id:p.id,bot:p.bot,role:i<Math.floor(deck.length/2)?'shepherd':'wolf'}));
+  const {shepherds}=teamSizes(deck.length);
+  return deck.map((p,i)=>({id:p.id,bot:p.bot,role:i<shepherds?'shepherd':'wolf'}));
 }
