@@ -1,4 +1,4 @@
-import { FIELD, SPEED, move, MAPS, clearRocks } from './rules.js';
+import { FIELD, SPEED, movePlayer, MAPS, clearRocks } from './rules.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
 const maxLead=500;
@@ -30,7 +30,7 @@ export class PlayerMotion {
     if(until<=this.last) return;
     const dt=(until-this.last)/1000;
     const input=this.history.at(-1);
-    move(this.pose,input.x,input.z,this.speed,dt);
+    movePlayer(this.pose,input.x,input.z,this.speed,dt);
     const fraction=1-Math.exp(-dt*16);
     this.pose.x=clamp(this.pose.x+this.errorX*fraction,-FIELD.x,FIELD.x);
     this.pose.z=clamp(this.pose.z+this.errorZ*fraction,-FIELD.z,FIELD.z);
@@ -64,7 +64,7 @@ export class PlayerMotion {
         const from=change.at+(i===0 && index>=0 ? frame.heldMs : 0);
         const cursor=Math.max(earliest,from);
         const until=this.history[i+1]?.at ?? now;
-        if(until>cursor) move(actual,change.x,change.z,this.speed,(until-cursor)/1000);
+        if(until>cursor) movePlayer(actual,change.x,change.z,this.speed,(until-cursor)/1000);
       }
       this.errorX=actual.x-this.pose.x;
       this.errorZ=actual.z-this.pose.z;

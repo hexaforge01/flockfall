@@ -87,3 +87,32 @@ export function mapArt(id) {
   };
   return `<svg viewBox="0 0 100 60" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="60" fill="${skies[id]}"/>${id==='moon'?'':'<circle cx="74" cy="13" r="9" fill="#fff4b5"/><path d="M-5 14Q9-2 25 14" fill="#fffbe4"/>'}<path d="M0 24Q23 18 54 35Q87 20 100 28V60H0Z" fill="${far}"/><path d="M0 34Q43 48 100 31V60H0Z" fill="${near}"/>${art[id]}</svg>`;
 }
+
+// Illustrated abilities use a thick silhouette so they still read under a thumb.
+const abilities={
+  whistle:`<g fill="none" stroke-width="4.4"><path d="m16 14-4-6M26 11l1-8M35 15l6-6"/></g>
+    <g transform="rotate(-20 32 32)">
+      <path fill="#eb5140" d="M21 17H59V32L41 34C41 60 6 61 5 36Q4 21 21 17Z"/>
+      <path fill="#ff9975" stroke="none" d="M17 22Q11 24 9 33L16 30L56 27V20H17Z"/>
+      <path fill="#563444" d="M25 17H37V24H25Z"/>
+      <circle cx="23" cy="36" r="11.2" fill="#ff8061"/>
+      <circle cx="23" cy="36" r="5.5" fill="#fffad9"/>
+      <path fill="none" stroke="#fffadd" stroke-width="3" d="M44 22H54"/>
+    </g>`,
+  dog:`<path fill="#99472b" d="M16 29Q2 31 4 8Q6 0 24 14M48 29Q62 31 60 8Q58 0 40 14"/>
+    <path fill="#f39638" d="M10 31Q11 9 32 9T54 31Q61 53 32 56Q3 53 10 31Z"/>
+    <path fill="#fff4d6" stroke="none" d="M14 42Q13 35 24 33L28 15Q32 10 36 15L40 33Q51 35 50 42Q48 53 32 54Q16 53 14 42Z"/>
+    <path fill="#f06370" d="M25 43V50Q25 62 32 62T39 50V43Z"/>
+    <path fill="none" d="M20 41Q24 48 32 41Q40 48 44 41M32 34V41"/>
+    <path fill="#352631" d="M26 33Q25 30 32 30T38 33Q32 42 26 33Z"/>
+    <g fill="#342133" stroke="none"><ellipse cx="21" cy="27" rx="3.2" ry="4.3"/><ellipse cx="43" cy="27" rx="3.2" ry="4.3"/></g>
+    <path d="M18 19L22 18M42 18L46 19" stroke="#ffe7ad" stroke-width="3.6"/>`,
+  eat:`<path fill="#c63a45" d="M4 20Q8 7 32 7Q56 7 60 20L56 42Q52 56 32 56Q12 56 8 42Z"/>
+    <path fill="#582339" d="M7 20Q32 13 57 20L52 41Q34 54 12 41Z"/>
+    <path fill="#ff8991" d="M16 45Q20 33 32 37Q44 33 48 45Q32 55 16 45Z"/>
+    <path fill="#fffbe4" d="M9 17Q32 23 55 17Q55 31 47 39L41 23L37 29L32 24L27 29L23 23L17 39Q9 31 9 17ZM14 45L20 37L25 49Q32 52 39 49L44 37L50 45Q32 60 14 45Z"/>
+    <path fill="none" stroke="#fff9d0" stroke-width="2.6" d="M16 13L23 12"/>`
+};
+export function abilityIcon(key) {
+  return `<svg class="ability-art" viewBox="0 0 64 64" aria-hidden="true"><g stroke="#392532" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">${abilities[key]}</g></svg>`;
+}

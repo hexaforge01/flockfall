@@ -354,7 +354,12 @@ function ring(scene,color) {
 // The fixed orthographic camera lets every instance share these images.
 function cachedView(renderer,backdrop,camera,shade) {
   const directions=24, rows=6, tile=3, px=120, center=.64;
-  const sin=camera.matrixWorld.elements[9], cos=camera.matrixWorld.elements[10];
+  // The camera can orbit by a quarter turn on phones. Keep the cached
+  // headings in the original camera space and transform world positions.
+  const sin=camera.matrixWorld.elements[9], cos=Math.sqrt(1-sin*sin);
+  let sideways=false;
+  const project=p=>sideways?{x:-p.z,z:p.x,y:p.y}:p;
+  const heading=angle=>sideways?angle-pi/2:angle;
   const sheet=new T.Scene(), shapes=new Shapes(sheet,5200);
   for(const light of backdrop.children) if(light.isLight) sheet.add(light.clone());
   for(let row=0;row<rows;row++) for(let col=0;col<directions;col++) {
@@ -369,7 +374,8 @@ function cachedView(renderer,backdrop,camera,shade) {
   const lens=camera.clone();
   lens.left=-(lens.right=directions*tile/2);
   lens.bottom=-(lens.top=rows*tile/2);
-  lens.position.y-=.4;
+  lens.position.set(0,31.6,28);
+  lens.lookAt(0,0,0);
   lens.updateProjectionMatrix();
   const atlas=document.createElement('canvas'), background=document.createElement('canvas');
   const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{alpha:false});
@@ -392,15 +398,16 @@ function cachedView(renderer,backdrop,camera,shade) {
     const source=renderer.domElement;
     canvas.width=background.width=source.width;
     canvas.height=background.height=source.height;
-    canvas.style.width='100vw';
-    canvas.style.height='100vh';
-    scale=canvas.height/(2*camera.top);
+    canvas.style.width='100%';
+    canvas.style.height='100%';
+    sideways=camera.position.x>0;
+    scale=canvas.height/(camera.top-camera.bottom);
     renderer.render(backdrop,camera);
     background.getContext('2d').drawImage(source,0,0);
   }
   function ringAt(mesh) {
     if(!mesh.visible) return;
-    const {x,y,z}=mesh.position;
+    const {x,y,z}=project(mesh.position);
     const r=mesh.scale.x;
     ctx.beginPath();
     ctx.ellipse(x,z*sin-y*cos,r*.94,r*.94*sin,0,0,2*pi);
@@ -411,34 +418,36 @@ function cachedView(renderer,backdrop,camera,shade) {
   function draw(units,effects,pointer,mark,target,t,map) {
     ctx.drawImage(background,0,0);
     ctx.save();
-    ctx.translate(canvas.width/2,canvas.height/2+.4*cos*scale);
+    ctx.translate(canvas.width/2,(camera.top+.4*cos)*scale);
     ctx.scale(scale,scale);
     // A light moving layer over the detailed grass in the cached meadow.
     ctx.fillStyle='#d6f562ab';
     ctx.beginPath();
     if(map==='meadow') for(let i=0;i<640;i++) {
-      const x=i*17.54891%23-11.5, z=(i*9.23752%13-6.5)*sin;
+      const x=i*17.54891%(sideways?13:23)-(sideways?6.5:11.5);
+      const z=(i*9.23752%(sideways?23:13)-(sideways?11.5:6.5))*sin;
       ctx.moveTo(x-.023,z);
       ctx.lineTo(x+.023,z);
       ctx.lineTo(x+.1*Math.sin(t*2.4+x*1.8+z),z-.13);
     }
     ctx.fill();
-    const ordered=Array.from(units.values()).sort((a,b)=>a.root.position.z-b.root.position.z);
+    const depth=sideways?'x':'z';
+    const ordered=Array.from(units.values()).sort((a,b)=>a.root.position[depth]-b.root.position[depth]);
     for(const u of ordered) {
-      const {x,z}=u.blob.position;
+      const {x,z}=project(u.blob.position);
       ctx.drawImage(shadow,x-.905,(z-.835)*sin,1.81,1.67*sin);
       ringAt(u.ally);
     }
     ringAt(mark);
     ringAt(target);
     for(const u of ordered) {
-      const {x,z}=u.root.position;
-      const col=(Math.round(u.root.rotation.y*directions/(2*pi))%directions+directions)%directions;
+      const {x,z}=project(u.root.position);
+      const col=(Math.round(heading(u.root.rotation.y)*directions/(2*pi))%directions+directions)%directions;
       const y=z*sin-center-u.body.position.y*cos-.01*Math.cos(t*3+u.phase);
       ctx.drawImage(atlas,col*px,u.row*px,px,px,x-tile/2,y-tile/2,tile,tile);
     }
     if(pointer.visible) {
-      const {x,y,z}=pointer.position, top=z*sin-y*cos;
+      const {x,y,z}=project(pointer.position), top=z*sin-y*cos;
       ctx.beginPath();
       ctx.moveTo(x,top-.21);
       ctx.lineTo(x+.235,top-.04);
@@ -454,12 +463,12 @@ function cachedView(renderer,backdrop,camera,shade) {
     for(const {mesh} of effects) {
       ctx.globalAlpha=mesh.material.opacity;
       if(mesh.geometry===circle) { ringAt(mesh); continue; }
-      const {x,y,z}=mesh.position, top=z*sin-y*cos;
+      const {x,y,z}=project(mesh.position), top=z*sin-y*cos;
       ctx.fillStyle=ctx.strokeStyle=mesh.material.color.getStyle();
       ctx.beginPath();
       if(mesh.geometry===cube) {
-        const dx=Math.sin(mesh.rotation.y)*mesh.scale.z/2;
-        const dy=Math.cos(mesh.rotation.y)*mesh.scale.z*sin/2;
+        const dx=Math.sin(heading(mesh.rotation.y))*mesh.scale.z/2;
+        const dy=Math.cos(heading(mesh.rotation.y))*mesh.scale.z*sin/2;
         ctx.lineWidth=mesh.scale.x;
         ctx.moveTo(x-dx,top-dy);
         ctx.lineTo(x+dx,top+dy);
@@ -474,6 +483,7 @@ function cachedView(renderer,backdrop,camera,shade) {
       ctx.fillStyle=map==='winter'?'#ffffff':map==='farm'?'#fff3a0':'#b1f6ff';
       ctx.beginPath();
       drift(map,t,(x,y,z)=>{
+        if(sideways) [x,z]=[-z,x];
         const top=z*sin-y*cos;
         ctx.moveTo(x+.032,top);
         ctx.arc(x,top,.032,0,pi*2);
@@ -516,14 +526,41 @@ export function createView(container, shoot) {
   dust.frustumCulled=false;
   scene.add(dust);
   function resize() {
-    if(!map) return;
+    if(!map || container.hidden) return;
     const aspect=innerWidth/innerHeight;
-    const height=map==='meadow'?Math.max(14.6,(2*FIELD.x+3.6)/aspect):Math.max(16.1,28.8/aspect), width=height*aspect;
+    const touch=document.documentElement.classList.contains('touch');
+    const portrait=document.documentElement.classList.contains('upright');
+    let height, lift=0;
+    if(touch) {
+      // Frame the entire fence between the two thumbs. Account for notches
+      // and browser bars using the actual on-screen control bounds.
+      const pad=container.querySelector('#joystick').getBoundingClientRect();
+      const skills=container.querySelector('.controls').getBoundingClientRect();
+      const status=container.querySelector('.stats').getBoundingClientRect();
+      if(portrait) {
+        const bottom=Math.min(pad.top,skills.top)-8, top=status.bottom+8;
+        const scale=Math.min(innerWidth/15.35,Math.max(1,bottom-top)/20.6);
+        height=innerHeight/scale;
+        lift=(innerHeight-bottom-top)/2/scale;
+      } else {
+        const margin=Math.max(pad.right,innerWidth-skills.left)+4;
+        const scale=Math.min(Math.max(innerWidth*.52,innerWidth-2*margin)/24.5,
+          Math.max(1,innerHeight-status.bottom-8)/12.65);
+        height=innerHeight/scale;
+        lift=-Math.max(0,status.bottom-30)/2/scale;
+      }
+    } else {
+      height=map==='meadow'?Math.max(14.6,(2*FIELD.x+3.6)/aspect):Math.max(16.1,28.8/aspect);
+    }
+    const width=height*aspect;
+    camera.position.set(portrait?28:0,32,portrait?0:28);
+    camera.lookAt(0,.4,0);
+    camera.updateMatrixWorld();
     camera.left=-width/2;camera.right=width/2;
-    camera.bottom=-height/2;camera.top=height/2;
+    camera.bottom=-height/2-lift;camera.top=height/2-lift;
     camera.updateProjectionMatrix();
     const budget=cache?1600000:2300000;
-    renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,Math.sqrt(budget/(innerWidth*innerHeight))));
+    renderer.setPixelRatio(Math.min(touch?2:1.5,devicePixelRatio,Math.sqrt(budget/(innerWidth*innerHeight))));
     renderer.setSize(innerWidth,innerHeight);
     if(cache) return cache.resize();
     // Cache the stationary 3D scenery. Only animals, effects and grass change each frame.
@@ -544,7 +581,7 @@ export function createView(container, shoot) {
   const shade=shadeMaterial();
   for (const light of scene.children) if (light.isLight) backdrop.add(light.clone());
   function changeMap(next) {
-    if(map===next) return;
+    if(map===next) return resize();
     if(blades) {
       blades.removeFromParent();
       blades.geometry.dispose();
@@ -594,14 +631,16 @@ export function createView(container, shoot) {
   const player=new PlayerMotion(), playback=new FlockClock();
   let current, loop, last, ready=false;
 
-  function aim() {
-    let best, nearest=.735;
+  function aim(touch=false) {
+    // Allow a small finger-sized margin while still choosing the nearest
+    // visible sheep in a crowded group.
+    let best, nearest=touch?Math.max(.78,18*camera.right*2/innerWidth):.735;
     for(const u of units.values()) {
       if(u.type!=='sheep') continue;
       projection.copy(u.root.position);
       projection.y=.75;
       projection.project(camera);
-      const d=Math.hypot((cursor.x-projection.x)*camera.right,(cursor.y-projection.y)*camera.top);
+      const d=Math.hypot((cursor.x-projection.x)*camera.right,(cursor.y-projection.y)*(camera.top-camera.bottom)/2);
       if(d<nearest) {nearest=d;best=u;}
     }
     return best;
@@ -609,12 +648,16 @@ export function createView(container, shoot) {
   function track(event) {
     cursor.set(event.clientX/innerWidth*2-1,1-event.clientY/innerHeight*2);
   }
-  container.addEventListener('pointermove',track);
+  container.addEventListener('pointermove',e=>{
+    if(e.target===canvas && e.pointerType!=='touch') track(e);
+  });
   container.addEventListener('pointerleave',()=>cursor.set(-5,-5));
   container.addEventListener('pointerdown', event=>{
     if(event.target!==canvas || event.button || !current || current.team) return;
+    const touch=event.pointerType==='touch';
     track(event);
-    const u=aim();
+    const u=aim(touch);
+    if(touch) cursor.set(-5,-5);
     if(u) shoot(u.id);
   });
   function spawn(id,type,x,z,angle,coat) {

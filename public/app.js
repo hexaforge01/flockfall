@@ -1,4 +1,5 @@
-import { title, icon, mapArt } from './icons.js';
+import { bindStick, toWorld } from './controls.js';
+import { title, icon, mapArt, abilityIcon } from './icons.js';
 import { MAPS, LEVELS, teamSizes, CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings } from './rules.js';
 import * as audio from './sound.js';
 
@@ -28,6 +29,23 @@ let ws, room, me, frame, privacy='public', view, active='', online=false;
 let invite = new URLSearchParams(location.search).get('room')?.slice(0,6).toUpperCase() || '';
 let announceUntil=0, timer, previousTick, previousPhase, viewPromise;
 const held = new Set();
+const smallScreen=matchMedia('(any-pointer: coarse), (max-width: 640px), (max-width: 960px) and (max-height: 500px)');
+function setLayout(){
+  const touch=smallScreen.matches || navigator.maxTouchPoints>0;
+  document.documentElement.classList.toggle('touch',touch);
+  document.documentElement.classList.toggle('upright',touch && innerHeight>innerWidth);
+}
+setLayout();
+const touchUI=()=>document.documentElement.classList.contains('touch');
+const stick=bindStick($('#joystick'),()=>playing() && !paused() && !dialog.open, movement);
+function clearControls(){
+  held.clear();
+  stick.reset();
+}
+window.addEventListener('resize',()=>{
+  setLayout();
+  if(playing()) { clearControls(); movement(); }
+});
 let sequence=0, solo=null, reconnectTimer;
 const offlineSetup={bots:3, difficulty:'normal', map:'meadow', settings:DEFAULT_SETTINGS};
 const offline=()=>!!room?.local;
@@ -50,7 +68,7 @@ const paused = () => offline() ? dialog.open || document.hidden : !online || roo
 function tools() {
   const full = document.fullscreenElement;
   $('#tools').innerHTML = disk('sound',audio.enabled?'Mute sounds':'Enable sounds',audio.enabled?'sound':'mute')+
-    disk('full',full?'Exit fullscreen':'Fullscreen',full?'exitfull':'full')+
+    (document.fullscreenEnabled?disk('full',full?'Exit fullscreen':'Fullscreen',full?'exitfull':'full'):'')+
     (playing()?disk('menu','Game menu'):'');
 }
 tools();
@@ -105,7 +123,7 @@ function connect(){
     $('#connection').className='';
     $('#connection').textContent=navigator.onLine?'Reconnecting':'Offline';
     if (playing()) {
-      held.clear();
+      clearControls();
       view?.pause();
       announce('Reconnecting…',60);
     }
@@ -150,7 +168,7 @@ function receive(m) {
       prepareView();
     } else if(m.phase==='play') {
       if(previousPhase!=='play') beginField();
-      if(paused()) { held.clear(); movement(); announce('Paused · Waiting for a friend to reconnect',60); }
+      if(paused()) { clearControls(); movement(); announce('Paused · Waiting for a friend to reconnect',60); }
       else { announce('',0); movement(); }
     } else if(m.phase==='end') {
       if(previousPhase!=='end') audio.play(m.result.winner===room.role?'won':'lost');
@@ -159,7 +177,12 @@ function receive(m) {
     previousPhase=m.phase;
   } else if(m.type==='frame') {
     frame=m;
-    if(m.time<0) announce(room.role==='wolf'?'Eat the flock or survive until time runs out!':'Find every wolf before time runs out!',1.4);
+    if(m.time<0) {
+      const wolf=room.role==='wolf';
+      const hint=touchUI() ? (wolf?'Move close and tap the fangs to bite.':'Tap a sheep to shoot. Find the wolves!') :
+        (wolf?'Eat the flock or survive until time runs out!':'Find every wolf before time runs out!');
+      announce(hint,1.4);
+    }
     if (playing()) { view?.update(m); updateHud(); }
   } else if(m.type==='effect') {
     audio.play(m.action);
@@ -219,7 +242,7 @@ function showCreate() {
 function showJoin(){
   modal('join','Join Room',`
     <form class="codeform" id="entry">
-    <input id="code" placeholder="Enter room code" aria-label="Room code" value="${escaped(invite)}" maxlength="6" autocomplete="off" spellcheck="false">
+    <input id="code" autocapitalize="characters" autocorrect="off" enterkeyhint="go" placeholder="Enter room code" aria-label="Room code" value="${escaped(invite)}" maxlength="6" autocomplete="off" spellcheck="false">
     <button class="chunk yellow">Join</button></form>
     <h3>Public rooms</h3>
     <div id="rooms" class="list"><p>Looking for rooms…</p></div>
@@ -334,9 +357,9 @@ function leaveSolo() {
   connect();
 }
 document.addEventListener('visibilitychange',()=>{
-  if(!offline() || !playing()) return;
-  held.clear();
-  solo.pause(document.hidden || dialog.open);
+  if(!playing()) return;
+  clearControls();
+  solo?.pause(document.hidden || dialog.open);
   if(!paused()) movement();
 });
 
@@ -370,7 +393,7 @@ function showSettings(values=rules()) {
   const edit=isHost();
   const {min,max}=COOLDOWN_LIMITS;
   const input=(name,label,value,lo,hi)=>
-    `<input type="number" required name="${name}" aria-label="${label}" min="${lo}" max="${hi}" step="1" value="${value}" autocomplete="off">`;
+    `<input type="number" inputmode="numeric" required name="${name}" aria-label="${label}" min="${lo}" max="${hi}" step="1" value="${value}" autocomplete="off">`;
   const step=(key,label,dir)=>`<button type="button" class="step" data-action="adjust" data-key="${key}" data-dir="${dir}"
     aria-label="${dir<0?'Decrease':'Increase'} ${label}">${dir<0?'−':'+'}</button>`;
   const range=format(ROUND_LIMITS.min)+' to '+format(ROUND_LIMITS.max);
@@ -404,22 +427,24 @@ function showSettings(values=rules()) {
 
 function help(){
   const times=rules();
+  const control=(action,key)=>touchUI()?abilityIcon(action):`<kbd>${key}</kbd>`;
   modal('help','How to Play',`
    <p style="margin-bottom:14px">Each round, about 30% of players become shepherds and 70% become hidden wolves. The game picks roles at random, with at least one shepherd. Ordinary sheep are computer-controlled.</p>
-   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). Click to shoot. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
-   <p class="footnote"><kbd>Q</kbd> Whistle to gather the flock (${times.whistle}s). <kbd>F</kbd> Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
-   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and press <kbd>E</kbd> to eat a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>
+   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). ${touchUI()?'Tap a sheep':'Click a sheep'} to shoot. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
+   <p class="footnote">${control('whistle','Q')} Whistle to gather the flock (${times.whistle}s). ${control('dog','F')} Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
+   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and ${touchUI()?'tap':'press'} ${control('eat','E')} to bite a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>
    ${room?'':'<p class="footnote">Choose a map and edit Round Settings in the lobby. For offline games, open this page online once and wait for Offline ready.</p>'}
-   <p class="footnote">Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys. The gold marker is you. Press <kbd>Esc</kbd> for the menu.</p>
+   <p class="footnote">The gold marker is you. ${touchUI()?'Drag the joystick to move. Use your other thumb for abilities.':'Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys. Press <kbd>Esc</kbd> for the menu.'}</p>
    <div class="actions">${button('Got it','close','yellow','check')}</div>`);
 }
 function gameMenu(){
-  held.clear();movement();
+  clearControls();movement();
   modal('gameMenu',offline()?'Paused':'Game Menu',`<p>${offline()?MAPS[room.map].name+' · '+offlineSetup.bots+(offlineSetup.bots===1?' bot · ':' bots · ')+cap(offlineSetup.difficulty):'The round continues while this menu is open.'}</p>
     <div class="actions">${button('Resume','close','yellow','play')}</div>
     <div class="actions">${button('How to Play','help')}${button(offline()?'Quit Game':'Leave Room','leave','red')}</div>`);
 }
 function result(){
+  clearControls();
   const {winner,reason,time,sheep}=room.result;
   if ($('#timeLeft') && time >= rules().round) $('#timeLeft').textContent='0:00';
   modal('end',winner==='wolf'?'Wolves Win!':'Shepherds Win!',`
@@ -440,20 +465,22 @@ function beginField() {
   closeModal();
   previousTick=null;
   frame=null;
-  held.clear();
+  clearControls();
   document.body.classList.add('playing');
   field.hidden=false;
+  field.classList.remove('spectating');
   tools();
   const wolf = room.role==='wolf';
-  const skill = (key, label, shortcut, color) => `<button data-action="${key}" id="${key}" class="chunk ${color}">
-    ${icon(key)}<span data-text="${label}">${label}</span>${shortcut?'<kbd>'+shortcut+'</kbd>':''}</button>`;
-  $('#hud').innerHTML = `<div class="stats"><span class="job">${icon(room.role)}${cap(room.role)}</span>
+  const skill = (key,label,shortcut,color) =>
+    `<button type="button" data-action="${key}" id="${key}" class="disk ability ${color}"
+       aria-label="${label}" aria-keyshortcuts="${shortcut}" disabled>${abilityIcon(key)}</button>`;
+  $('#hud').innerHTML = `<div class="stats"><span class="job">${icon(room.role)}<b>${cap(room.role)}</b></span>
     <span>${icon('sheep')}<b id="sheep">–</b> ${icon('wolf')}<b id="wolves">–</b></span>
     <span class="round-clock" role="timer" aria-label="Time left" title="Wolves win if any survive until zero">${icon('clock')}<b id="timeLeft">${format(rules().round)}</b></span></div>
     <div class="controls"><span class="hint"><kbd>W A S D</kbd> Move</span>${wolf?
-      skill('eat','Eat sheep','E','yellow'):
-      skill('whistle','Whistle','Q','blue')+skill('dog','Call dog','F','')+
-      '<span class="hint" id="shoot">'+icon('shoot')+'<span>Click to shoot</span></span>'}</div>`;
+      skill('eat','Bite','E','yellow'):
+      skill('whistle','Whistle','Q','blue')+skill('dog','Call dog','F','yellow')}</div>
+    ${wolf?'':'<div id="shoot" role="status" aria-label="Ready to shoot">'+icon('shoot')+'<span>Click to shoot</span></div>'}`;
   field.setAttribute('aria-label',MAPS[room.map]?.name ?? 'Meadow');
   if (view) view.start(room.map);
   else prepareView();
@@ -462,7 +489,7 @@ function endField() {
   document.body.classList.remove('playing');
   field.hidden=true;
   view?.stop();
-  held.clear();
+  clearControls();
   $('#countdown').textContent='';
   announce('',0);
   tools();
@@ -478,16 +505,32 @@ function updateHud() {
   previousTick=tick;
   setText($('#countdown'),tick>0?tick:'');
   const alive = frame.units.some(a=>a[0]===frame.you);
-  if(!alive) announce('Caught! Spectating your pack…',1);
+  if(!alive) {
+    if(!field.classList.contains('spectating')) clearControls();
+    announce('Caught! Spectating your pack…',1);
+  }
+  field.classList.toggle('spectating',!alive);
   if(Date.now()>announceUntil) setText($('#announce'),'');
   for (const [key, s] of Object.entries(frame.remaining)) {
     const item=$('#'+key);
     if(!item) continue;
-    const span=item.querySelector('span');
-    if(key==='shoot') { setText(span,s?'Reloading '+Math.ceil(s)+'s':'Click to shoot'); continue; }
+    // Use a radial wipe so a cooling ability keeps its recognizable picture.
+    if(key==='shoot') {
+      const label=s?'Reloading '+s+'s':'Click to shoot';
+      setText(item.querySelector('span'),label);
+      item.classList.toggle('reloading',s>0);
+      if(item.dataset.left!==String(s)) {
+        item.dataset.left=s;
+        item.setAttribute('aria-label',s?label:'Ready to shoot');
+      }
+      continue;
+    }
     const disabled=s>0 || !alive || tick>0 || (key!=='eat' && !!frame.call);
     if(item.disabled!==disabled) item.disabled=disabled;
-    setText(span,s?(s>60?format(Math.ceil(s)):Math.ceil(s)+'s'):span.dataset.text);
+    if(item.dataset.left!==String(s)) {
+      item.dataset.left=s;
+      item.style.setProperty('--cool',Math.min(1,s/rules()[key])*360+'deg');
+    }
   }
 }
 function act(action,target) {
@@ -497,10 +540,13 @@ function act(action,target) {
 }
 function movement() {
   if(!playing() || (!online && !offline())) return;
-  if(paused()) { held.clear(); view?.pause(); return; }
+  if(paused()) { clearControls(); view?.pause(); return; }
   const down = (a,b) => Number(held.has(a)||held.has(b));
-  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft');
-  const z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp');
+  const keyboardX=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft');
+  const keyboardZ=down('KeyS','ArrowDown')-down('KeyW','ArrowUp');
+  const steering=stick.x!==0 || stick.z!==0;
+  const {x,z}=toWorld(steering?stick.x:keyboardX,steering?stick.z:keyboardZ,
+    document.documentElement.classList.contains('upright'));
   const seq=++sequence;
   view?.input(x,z,seq);
   send('move',{x,z,seq});
@@ -515,10 +561,19 @@ window.addEventListener('keydown', e=>{
   if(action && $('#'+action)) act(action);
 });
 window.addEventListener('keyup',e=>{ if(held.delete(e.code)) movement(); });
-window.addEventListener('blur',()=>{ held.clear();movement(); });
+window.addEventListener('blur',()=>{ clearControls();movement(); });
+// Browsers only synthesize a click for the primary touch. The second thumb
+// must work while the joystick owns the first pointer.
+$('#hud').addEventListener('pointerdown',e=>{
+  const button=e.target.closest('button.ability');
+  if(!button || button.disabled || e.button!==0) return;
+  e.preventDefault();
+  act(button.dataset.action);
+});
+field.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('click', async e=>{
   const el=e.target.closest('button');
-  if(!el || el.disabled) return;
+  if(!el || el.disabled || (el.classList.contains('ability') && e.detail!==0)) return;
   const key=el.dataset.action;
   if(key!=='sound') audio.play('tap');
   switch(key) {

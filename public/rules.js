@@ -8,8 +8,17 @@ export const ROUND_SECONDS = 5 * 60;
 export const SPEED = { shepherd: 4.5, wolf: 3.55 };
 
 // Both local prediction and the authoritative simulation use the same stride.
+export function movePlayer(a, dx, dz, speed, dt) {
+  // Partial stick deflection gives a slower stride. Keyboard diagonals and
+  // full deflection have the same maximum speed on both client and server.
+  translate(a, dx, dz, speed * dt / Math.max(1, Math.hypot(dx, dz)));
+}
+
 export function move(a, dx, dz, speed, dt) {
-  const k = speed * dt / Math.max(.001, Math.hypot(dx, dz));
+  translate(a, dx, dz, speed * dt / Math.max(.001, Math.hypot(dx, dz)));
+}
+
+function translate(a, dx, dz, k) {
   a.x = Math.min(FIELD.x, Math.max(-FIELD.x, a.x + dx * k));
   a.z = Math.min(FIELD.z, Math.max(-FIELD.z, a.z + dz * k));
   if(a.rocks?.length) clearRocks(a);
