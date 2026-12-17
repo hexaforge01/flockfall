@@ -27,6 +27,10 @@ let ws, room, me, frame, privacy='public', view, active='', online=false;
 let invite = new URLSearchParams(location.search).get('room')?.slice(0,6).toUpperCase() || '';
 let announceUntil=0, timer, previousTick, previousPhase, viewPromise;
 const held = new Set();
+let sequence=0;
+function setText(node,value) {
+  if (node.textContent!==String(value)) node.textContent=value;
+}
 const isHost = () => room?.members[0].id===me;
 const rules = () => room?.settings ?? DEFAULT_SETTINGS;
 const playing = () => room?.phase==='play';
@@ -48,7 +52,7 @@ function toast(text) {
   timer = setTimeout(()=>field.textContent='',3200);
 }
 function announce(text,seconds=2) {
-  $('#announce').textContent = text;
+  setText($('#announce'),text);
   announceUntil = Date.now()+seconds*1000;
 }
 function send(type, values={}) {
@@ -70,7 +74,11 @@ function connect(){
     online=false;
     $('#connection').className='';
     $('#connection').textContent='Reconnecting';
-    if (playing()) announce('Reconnecting…',60);
+    if (playing()) {
+      held.clear();
+      view?.pause();
+      announce('Reconnecting…',60);
+    }
     else if(dialog.open) toast('Reconnecting…');
     setTimeout(connect,1300);
   };
@@ -289,7 +297,7 @@ function result(){
 function prepareView() {
   viewPromise ||= import('./view.js').then(mod => {
     view = mod.createView(field, target=>act('shoot',target));
-    if (playing()) { view.start(); if(frame) view.update(frame); }
+    if (playing()) { view.start(); if(frame) view.update(frame); movement(); }
   }).catch(e=>{ console.error(e); viewPromise=null; toast('3D graphics could not load. Enable WebGL 2 and reload.'); });
 }
 function beginField() {
@@ -323,25 +331,26 @@ function endField() {
   tools();
 }
 function updateHud() {
-  $('#sheep').textContent=frame.sheep;
-  $('#wolves').textContent=frame.wolves;
+  setText($('#sheep'),frame.sheep);
+  setText($('#wolves'),frame.wolves);
   const remaining=frame.secondsLeft ?? Math.ceil(rules().round-Math.max(0,frame.time));
-  $('#timeLeft').textContent=format(remaining);
+  setText($('#timeLeft'),format(remaining));
   $('.round-clock').classList.toggle('urgent',remaining<=15);
   const tick = Math.ceil(-frame.time);
   if(tick>0 && previousTick!==tick) audio.play('tick');
   previousTick=tick;
-  $('#countdown').textContent=tick>0?tick:'';
+  setText($('#countdown'),tick>0?tick:'');
   const alive = frame.units.some(a=>a[0]===frame.you);
   if(!alive) announce('Caught! Spectating your pack…',1);
-  if(Date.now()>announceUntil) $('#announce').textContent='';
+  if(Date.now()>announceUntil) setText($('#announce'),'');
   for (const [key, s] of Object.entries(frame.remaining)) {
     const item=$('#'+key);
     if(!item) continue;
     const span=item.querySelector('span');
-    if(key==='shoot') { span.textContent=s?'Reloading '+Math.ceil(s)+'s':'Click to shoot'; continue; }
-    item.disabled = s>0 || !alive || tick>0 || (key!=='eat' && !!frame.call);
-    span.textContent=s?(s>60?format(Math.ceil(s)):Math.ceil(s)+'s'):span.dataset.text;
+    if(key==='shoot') { setText(span,s?'Reloading '+Math.ceil(s)+'s':'Click to shoot'); continue; }
+    const disabled=s>0 || !alive || tick>0 || (key!=='eat' && !!frame.call);
+    if(item.disabled!==disabled) item.disabled=disabled;
+    setText(span,s?(s>60?format(Math.ceil(s)):Math.ceil(s)+'s'):span.dataset.text);
   }
 }
 function act(action,target) {
@@ -350,13 +359,20 @@ function act(action,target) {
   send('action',{action,target});
 }
 function movement() {
+  if(!playing() || !online) return;
+  if(paused()) { held.clear(); view?.pause(); return; }
   const down = (a,b) => Number(held.has(a)||held.has(b));
-  if (playing() && online) send('move',{x:down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z:down('KeyS','ArrowDown')-down('KeyW','ArrowUp')});
+  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft');
+  const z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp');
+  const seq=++sequence;
+  view?.input(x,z,seq);
+  send('move',{x,z,seq});
 }
 const arrows = ['KeyW','KeyA','KeyS','KeyD','ArrowRight','ArrowLeft','ArrowUp','ArrowDown'];
 window.addEventListener('keydown', e=>{
   if(!playing() || dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
   if(e.code==='Escape') { e.preventDefault(); return gameMenu(); }
+  if(paused()) return;
   if(arrows.includes(e.code)) { e.preventDefault(); held.add(e.code); movement(); }
   const action={KeyQ:'whistle',KeyF:'dog',KeyE:'eat'}[e.code];
   if(action && $('#'+action)) act(action);

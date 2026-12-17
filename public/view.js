@@ -1,8 +1,9 @@
 import * as T from './three.module.js';
 import { FIELD, BITE_RANGE } from './rules.js';
+import { PlayerMotion, FlockClock, Track } from './motion.js';
 
 const pi = Math.PI;
-const ball = new T.SphereGeometry(1,14,10);
+const ball = new T.SphereGeometry(1,10,7);
 const pebble = new T.DodecahedronGeometry(1,0);
 const cube = new T.BoxGeometry(1,1,1);
 const tube = new T.CylinderGeometry(1,1,1,12);
@@ -40,13 +41,19 @@ class Shapes {
       if(!o.geom) return;
       const batch=this.batches.get(o.geom);
       batch.setMatrixAt(batch.count, o.matrixWorld);
-      batch.setColorAt(batch.count++, o.tint);
+      if(!this.colorsReady) batch.setColorAt(batch.count, o.tint);
+      batch.count++;
     });
     for (const mesh of this.batches.values()) {
       if (!mesh.count) continue;
+      mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);
       mesh.instanceMatrix.needsUpdate=true;
-      mesh.instanceColor.needsUpdate=true;
+      if(!this.colorsReady) {
+        mesh.instanceColor.addUpdateRange(0,mesh.count*3);
+        mesh.instanceColor.needsUpdate=true;
+      }
     }
+    this.colorsReady=true;
   }
 }
 function shape(parent,geom,color,x,y,z,w,h=w,d=w,rz=0,rx=0) {
@@ -55,6 +62,8 @@ function shape(parent,geom,color,x,y,z,w,h=w,d=w,rz=0,rx=0) {
   obj.tint=new T.Color(color);
   obj.scale.set(w,h,d);
   obj.rotation.set(rx,0,rz);
+  obj.updateMatrix();
+  obj.matrixAutoUpdate=false;
   return obj;
 }
 const orb=(p,...args)=>shape(p,ball,...args);
@@ -219,7 +228,9 @@ function landscape(scene,shade,playfield) {
     const count=Math.round(length/2.1);
     for(let i=0;i<=count;i++) {
       const x=length*(i/count-.5);
-      box(g,wood,x,.47,0,.223,.96,.229).rotation.y=rnd()*.2;
+      const post=box(g,wood,x,.47,0,.223,.96,.229);
+      post.rotation.y=rnd()*.2;
+      post.updateMatrix();
       box(g,'#f4c47c',x,.948,0,.233,.06,.24);
       if (i===count) continue;
       const size=length/count;
@@ -310,8 +321,9 @@ function landscape(scene,shade,playfield) {
       #include <colorspace_fragment>
       }`
   });
-  playfield.add(new T.Mesh(grass,grassMat));
-  return clock;
+  const blades=new T.Mesh(grass,grassMat);
+  playfield.add(blades);
+  return {clock,blades};
 }
 
 const circle = new T.RingGeometry(.88,1,48);
@@ -323,11 +335,136 @@ function ring(scene,color) {
   return mesh;
 }
 
+// On a software renderer, redrawing every tuft of wool each frame can take
+// hundreds of milliseconds. Cache the same lit 3D models at 24 headings.
+// The fixed orthographic camera lets every instance share these images.
+function cachedView(renderer,backdrop,camera,shade) {
+  const directions=24, rows=6, tile=3, px=120, center=.64;
+  const sin=camera.matrixWorld.elements[9], cos=camera.matrixWorld.elements[10];
+  const sheet=new T.Scene(), shapes=new Shapes(sheet,5200);
+  for(const light of backdrop.children) if(light.isLight) sheet.add(light.clone());
+  for(let row=0;row<rows;row++) for(let col=0;col<directions;col++) {
+    const x=(col-(directions-1)/2)*tile, z=((row-(rows-1)/2)*tile+center)/sin;
+    const root=group(shapes.root,x,0,z);
+    root.rotation.y=2*pi*col/directions;
+    if(row===4) shepherd(root);
+    else if(row===5) dog(root);
+    else sheep(root,row);
+  }
+  shapes.draw();
+  const lens=camera.clone();
+  lens.left=-(lens.right=directions*tile/2);
+  lens.bottom=-(lens.top=rows*tile/2);
+  lens.position.y-=.4;
+  lens.updateProjectionMatrix();
+  const atlas=document.createElement('canvas'), background=document.createElement('canvas');
+  const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{alpha:false});
+  renderer.setPixelRatio(1);
+  renderer.setSize(atlas.width=directions*px,atlas.height=rows*px);
+  renderer.render(sheet,lens);
+  atlas.getContext('2d').drawImage(renderer.domElement,0,0);
+  for(const batch of shapes.batches.values()) batch.dispose();
+  shapes.material.dispose();
+
+  const shadow=document.createElement('canvas');
+  shadow.width=shadow.height=64;
+  const paint=shadow.getContext('2d');
+  paint.drawImage(shade.map.image,0,0);
+  paint.globalCompositeOperation='source-in';
+  paint.fillStyle='rgba(38,49,25,.48)';
+  paint.fillRect(0,0,64,64);
+  let scale;
+  function resize() {
+    const source=renderer.domElement;
+    canvas.width=background.width=source.width;
+    canvas.height=background.height=source.height;
+    canvas.style.width='100vw';
+    canvas.style.height='100vh';
+    scale=canvas.height/(2*camera.top);
+    renderer.render(backdrop,camera);
+    background.getContext('2d').drawImage(source,0,0);
+  }
+  function ringAt(mesh) {
+    if(!mesh.visible) return;
+    const {x,y,z}=mesh.position;
+    const r=mesh.scale.x;
+    ctx.beginPath();
+    ctx.ellipse(x,z*sin-y*cos,r*.94,r*.94*sin,0,0,2*pi);
+    ctx.strokeStyle=mesh.material.color.getStyle();
+    ctx.lineWidth=.12*r;
+    ctx.stroke();
+  }
+  function draw(units,effects,pointer,mark,target,t) {
+    ctx.drawImage(background,0,0);
+    ctx.save();
+    ctx.translate(canvas.width/2,canvas.height/2+.4*cos*scale);
+    ctx.scale(scale,scale);
+    // A light moving layer over the detailed grass in the cached meadow.
+    ctx.fillStyle='#d6f562ab';
+    ctx.beginPath();
+    for(let i=0;i<640;i++) {
+      const x=i*17.54891%23-11.5, z=(i*9.23752%13-6.5)*sin;
+      ctx.moveTo(x-.023,z);
+      ctx.lineTo(x+.023,z);
+      ctx.lineTo(x+.1*Math.sin(t*2.4+x*1.8+z),z-.13);
+    }
+    ctx.fill();
+    const ordered=Array.from(units.values()).sort((a,b)=>a.root.position.z-b.root.position.z);
+    for(const u of ordered) {
+      const {x,z}=u.blob.position;
+      ctx.drawImage(shadow,x-.905,(z-.835)*sin,1.81,1.67*sin);
+      ringAt(u.ally);
+    }
+    ringAt(mark);
+    ringAt(target);
+    for(const u of ordered) {
+      const {x,z}=u.root.position;
+      const col=(Math.round(u.root.rotation.y*directions/(2*pi))%directions+directions)%directions;
+      const y=z*sin-center-u.body.position.y*cos-.01*Math.cos(t*3+u.phase);
+      ctx.drawImage(atlas,col*px,u.row*px,px,px,x-tile/2,y-tile/2,tile,tile);
+    }
+    if(pointer.visible) {
+      const {x,y,z}=pointer.position, top=z*sin-y*cos;
+      ctx.beginPath();
+      ctx.moveTo(x,top-.21);
+      ctx.lineTo(x+.235,top-.04);
+      ctx.lineTo(x,top+.22);
+      ctx.lineTo(x-.235,top-.04);
+      ctx.closePath();
+      ctx.strokeStyle='#502633';
+      ctx.lineWidth=.07;
+      ctx.stroke();
+      ctx.fillStyle='#ffe43c';
+      ctx.fill();
+    }
+    for(const {mesh} of effects) {
+      ctx.globalAlpha=mesh.material.opacity;
+      if(mesh.geometry===circle) { ringAt(mesh); continue; }
+      const {x,y,z}=mesh.position, top=z*sin-y*cos;
+      ctx.fillStyle=ctx.strokeStyle=mesh.material.color.getStyle();
+      ctx.beginPath();
+      if(mesh.geometry===cube) {
+        const dx=Math.sin(mesh.rotation.y)*mesh.scale.z/2;
+        const dy=Math.cos(mesh.rotation.y)*mesh.scale.z*sin/2;
+        ctx.lineWidth=mesh.scale.x;
+        ctx.moveTo(x-dx,top-dy);
+        ctx.lineTo(x+dx,top+dy);
+        ctx.stroke();
+      } else {
+        ctx.arc(x,top,mesh.scale.x,0,2*pi);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  return {canvas,resize,draw};
+}
+
 export function createView(container, shoot) {
-  const renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
-  const canvas=renderer.domElement;
-  canvas.setAttribute('aria-label','3D flock');
-  container.prepend(canvas);
+  const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'});
+  const gl=renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info');
+  const software=info && /swiftshader|llvmpipe|softpipe|software raster/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+  let canvas=renderer.domElement, cache, slowFrames=0;
   const scene=new T.Scene(), backdrop=new T.Scene();
   const targetBuffer=new T.WebGLRenderTarget(1,1,{samples:2});
   scene.background=new T.Color('#a3d858');
@@ -341,8 +478,10 @@ export function createView(container, shoot) {
     camera.left=-width/2;camera.right=width/2;
     camera.bottom=-height/2;camera.top=height/2;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(1.65,devicePixelRatio));
+    const budget=cache?1600000:2300000;
+    renderer.setPixelRatio(Math.min(1.5,devicePixelRatio,Math.sqrt(budget/(innerWidth*innerHeight))));
     renderer.setSize(innerWidth,innerHeight);
+    if(cache) return cache.resize();
     // Cache the stationary 3D scenery. Only animals, effects and grass change each frame.
     targetBuffer.setSize(canvas.width,canvas.height);
     renderer.setRenderTarget(targetBuffer);
@@ -360,8 +499,20 @@ export function createView(container, shoot) {
   scene.add(rim);
   const shade=shadeMaterial();
   for (const light of scene.children) if (light.isLight) backdrop.add(light.clone());
-  const clock=landscape(backdrop,shade,scene);
-  resize();
+  const {clock,blades}=landscape(backdrop,shade,scene);
+  function useCache() {
+    targetBuffer.dispose();
+    backdrop.add(blades);
+    cache=cachedView(renderer,backdrop,camera,shade);
+    canvas=cache.canvas;
+    canvas.setAttribute('aria-label','3D flock');
+    renderer.domElement.replaceWith(canvas);
+    resize();
+  }
+  canvas.setAttribute('aria-label','3D flock');
+  container.prepend(canvas);
+  if(software) useCache();
+  else resize();
   const cast=new Shapes(scene,1600,true);
   const units=new Map(),effects=[];
   const pointer = new T.Mesh(new T.ConeGeometry(.2,.35,4),new T.MeshBasicMaterial({color:'#ffe43c'}));
@@ -372,6 +523,7 @@ export function createView(container, shoot) {
   scene.add(pointer);
   const mark=ring(scene,'#ffe13e'), target=ring(scene,'#ff5042');
   const cursor=new T.Vector2(-5,-5), projection=new T.Vector3();
+  const player=new PlayerMotion(), playback=new FlockClock();
   let current, loop, last, ready=false;
 
   function aim() {
@@ -389,26 +541,29 @@ export function createView(container, shoot) {
   function track(event) {
     cursor.set(event.clientX/innerWidth*2-1,1-event.clientY/innerHeight*2);
   }
-  canvas.addEventListener('pointermove',track);
-  canvas.addEventListener('pointerleave',()=>cursor.set(-5,-5));
-  canvas.addEventListener('pointerdown', event=>{
-    if(event.button || !current || current.team) return;
+  container.addEventListener('pointermove',track);
+  container.addEventListener('pointerleave',()=>cursor.set(-5,-5));
+  container.addEventListener('pointerdown', event=>{
+    if(event.target!==canvas || event.button || !current || current.team) return;
     track(event);
     const u=aim();
     if(u) shoot(u.id);
   });
   function spawn(id,type,x,z,angle,coat) {
     const root=group(cast.root,x,0,z);
+    cast.colorsReady=false;
     root.rotation.y=angle;
     const model=({sheep,shepherd,dog})[type](root,coat);
     const blob=shadow(scene,shade,x,z,1.81,1.67);
     const ally=ring(scene,'#7cf5ff');
     ally.visible=false;
-    const u={id,type,root,blob,ally,...model,phase:Math.random()*7,stride:0,tilt:model.head.rotation.x};
+    const row=type==='shepherd'?4:type==='dog'?5:coat;
+    const u={id,type,row,root,blob,ally,...model,track:new Track(),phase:Math.random()*7,stride:0,tilt:model.head.rotation.x};
     units.set(id,u);
     return u;
   }
   function remove(u) {
+    cast.colorsReady=false;
     cast.root.remove(u.root);
     scene.remove(u.blob,u.ally);
     u.ally.material.dispose();
@@ -416,14 +571,18 @@ export function createView(container, shoot) {
   }
   function update(m) {
     current=m;
-    const live=new Set();
+    const now=performance.now();
+    playback.receive(m.time,now);
+    let self;
     for(const data of m.units) {
       const [id,,x,z,angle]=data;
       const u=units.get(id) || spawn(...data);
-      u.x=x;u.z=z;u.angle=angle;
-      live.add(id);
+      u.frame=m;
+      if(id===m.you) self=data;
+      else u.track.push(m.time,x,z,angle);
     }
-    for(const u of units.values()) if(!live.has(u.id)) remove(u);
+    player.receive(m,self,now);
+    for(const u of units.values()) if(u.frame!==m) remove(u);
   }
   function addEffect(mesh,duration,step) {
     scene.add(mesh);
@@ -468,23 +627,34 @@ export function createView(container, shoot) {
   function animate(time) {
     if(!ready) return;
     loop=requestAnimationFrame(animate);
-    const dt=Math.min(.18,(time-last)/1000);
+    const elapsed=Math.max(0,(time-last)/1000);
+    const dt=Math.min(.18,elapsed);
     last=time;
+    if(!current || playback.latest===null) return;
+    if(!cache && !document.hidden) {
+      // Ignore brief stalls, such as the first shader compilation or tab switch.
+      slowFrames=Math.max(0,slowFrames+(elapsed>.04?1:-2));
+      if(slowFrames>=16) useCache();
+    }
     const t=time*.001;
     clock.value=t;
     const self=units.get(current?.you);
+    const playTime=playback.step(dt);
+    player.advance(performance.now());
     pointer.visible=mark.visible=!!self;
     let prey, nearest=BITE_RANGE;
     for (const u of units.values()) {
       const {root,body,head,legs,blob,ally}=u;
       const {x,z}=root.position;
-      const d=Math.hypot(u.x-x,u.z-z);
-      const alpha=1-Math.exp(-17*dt);
-      root.position.set(x+alpha*(u.x-x),0,z+alpha*(u.z-z));
-      const diff=u.angle-root.rotation.y;
-      root.rotation.y+=Math.atan2(Math.sin(diff),Math.cos(diff))*alpha;
+      if(u!==self) u.track.sample(playTime,u);
+      const pose=u===self?player.pose:u;
+      if(!pose) continue;
+      const d=Math.hypot(pose.x-x,pose.z-z);
+      root.position.set(pose.x,0,pose.z);
+      const diff=pose.angle-root.rotation.y;
+      root.rotation.y+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-(u===self?32:19)*dt));
       blob.position.set(root.position.x+.095,.015,root.position.z+.072);
-      const speed=Math.min(1,d*6.8);
+      const speed=Math.min(1,d/Math.max(.001,dt*3.4));
       u.stride+=speed*dt*15;
       for(let i=0;i<legs.length;i++) legs[i].rotation.x=Math.sin(u.stride+u.phase)*speed*.55*(i===0||i===3?1:-1);
       body.position.y=Math.abs(Math.cos(u.stride+u.phase))*speed*.09;
@@ -493,8 +663,8 @@ export function createView(container, shoot) {
       head.rotation.x=u.tilt+.08*Math.sin(3*t+u.phase)+(u.type==='sheep'?(1-speed)*.4*Math.max(0,Math.cos(t*1.44+u.phase)):0);
       ally.visible=u!==self && !!current.team?.includes(u.id);
       if(ally.visible) ally.position.set(root.position.x,.07,root.position.z);
-      if(current.team && self && !ally.visible && u!==self && u.type==='sheep') {
-        const dist=Math.hypot(self.x-u.x,self.z-u.z);
+      if(current.team && player.pose && !ally.visible && u!==self && u.type==='sheep') {
+        const dist=Math.hypot(player.pose.x-u.x,player.pose.z-u.z);
         if(dist<=nearest){prey=u;nearest=dist;}
       }
     }
@@ -518,20 +688,30 @@ export function createView(container, shoot) {
       if(fx.time>=fx.duration) destroy(i);
       else fx.step(fx.time/fx.duration);
     }
-    cast.draw();
-    renderer.render(scene,camera);
+    if(cache) cache.draw(units,effects,pointer,mark,target,t);
+    else {
+      cast.draw();
+      renderer.render(scene,camera);
+    }
   }
   function stop() {
     ready=false;
     cancelAnimationFrame(loop);
     for(const u of units.values()) remove(u);
     while(effects.length) destroy(0);
+    player.reset();
+    playback.reset();
     current=null;
   }
-  return { update, effect, stop, start() {
-    stop();
-    last=performance.now();
-    ready=true;
-    loop=requestAnimationFrame(animate);
-  }};
+  return { update, effect, stop,
+    input(x,z,seq) { player.input(x,z,seq,performance.now()); },
+    pause() { player.reset(); playback.reset(); },
+    start() {
+      stop();
+      last=performance.now();
+      slowFrames=0;
+      ready=true;
+      loop=requestAnimationFrame(animate);
+    }
+  };
 }

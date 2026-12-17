@@ -7,6 +7,14 @@ export const COUNTDOWN = 3;
 export const ROUND_SECONDS = 5 * 60;
 export const SPEED = { shepherd: 4.5, wolf: 3.55 };
 
+// Both local prediction and the authoritative simulation use the same stride.
+export function move(a, dx, dz, speed, dt) {
+  const k = speed * dt / Math.max(.001, Math.hypot(dx, dz));
+  a.x = Math.min(FIELD.x, Math.max(-FIELD.x, a.x + dx * k));
+  a.z = Math.min(FIELD.z, Math.max(-FIELD.z, a.z + dz * k));
+  if (dx || dz) a.angle = Math.atan2(dx, dz);
+}
+
 export const DEFAULT_SETTINGS = Object.freeze({round:ROUND_SECONDS, ...DELAY});
 export const ROUND_LIMITS = {min:30, max:30 * 60};
 export const COOLDOWN_LIMITS = {min:1, max:15 * 60};
