@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stickVector, toWorld, bindStick } from '../public/controls.js';
+import { stickVector, toWorld, bindStick, keyboardAction } from '../public/controls.js';
 import { PlayerMotion } from '../public/motion.js';
 import { Match } from '../game.js';
 import { SPEED } from '../public/rules.js';
+
+test('E is role-specific, F calls the dog and Q is unbound',()=>{
+  assert.equal(keyboardAction('shepherd','KeyE'),'whistle');
+  assert.equal(keyboardAction('shepherd','KeyF'),'dog');
+  assert.equal(keyboardAction('wolf','KeyE'),'eat');
+  assert.equal(keyboardAction('wolf','KeyF'),undefined);
+  for(const role of ['wolf','shepherd']) assert.equal(keyboardAction(role,'KeyQ'),undefined);
+});
 
 test('joystick has a dead zone, supports partial speed and clamps drags',()=>{
   assert.deepEqual(stickVector(1,-1,32),{x:0,z:0});

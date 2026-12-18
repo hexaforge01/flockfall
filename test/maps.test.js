@@ -31,11 +31,14 @@ test('offline setup rejects unsupported maps, counts and difficulty',()=>{
   for(const sheep of [0,1.5,33,'5',null]) {
     assert.throws(()=>createSolo({...valid,settings:{...DEFAULT_SETTINGS,sheep}},()=>{}));
   }
+  for(const shotRange of [1,2.4,6.5,NaN,Infinity,'3',null]) {
+    assert.throws(()=>createSolo({...valid,settings:{...DEFAULT_SETTINGS,shotRange}},()=>{}));
+  }
 });
 test('custom flock sizes on all maps leave team sizes unchanged',()=>{
   for(const map of Object.keys(MAPS)) for(const sheep of [1,9,32]) {
     let frame;
-    const solo=createSolo({bots:7,difficulty:'normal',map,settings:{...DEFAULT_SETTINGS,sheep}},m=>frame=m);
+    const solo=createSolo({bots:7,difficulty:'normal',map,settings:{...DEFAULT_SETTINGS,sheep,shotRange:5.5}},m=>frame=m);
     try {
       solo.start();
       assert.equal(frame.sheep,sheep);

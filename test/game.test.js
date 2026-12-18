@@ -133,8 +133,28 @@ test('shooting is radial from each shepherd and rejects distant targets without 
   assert.equal(game.winner,'shepherd');
 });
 
-test('bot shepherds close the distance before firing and cannot shoot across the field',()=>{
-  const game=setup();
+test('each round uses its own radius at the boundary and leaves bite distance alone',()=>{
+  const players=[{id:0,role:'shepherd'},{id:1,role:'wolf'}];
+  for(const radius of [1.5,2,4.5,6]){
+    const settings={...DEFAULT_SETTINGS,shotRange:radius};
+    const game=new Match(players,()=>{},settings);
+    settings.shotRange=3.5;
+    game.time=0;
+    const wolf=game.characters.get(1);
+    Object.assign(wolf,{x:radius+.01,z:0});
+    assert.equal(game.action(0,'shoot',wolf.id),OUT_OF_RANGE);
+    assert.equal(game.snapshot(0).remaining.shoot,0);
+    wolf.x=radius;
+    for(const sheep of game.living('sheep')) Object.assign(sheep,{x:radius+2,z:0});
+    assert.match(game.action(1,'eat'),/closer/);
+    game.action(0,'shoot',wolf.id);
+    assert.equal(game.winner,'shepherd');
+  }
+});
+
+test('bot shepherds close the distance before firing at the configured radius',()=>{
+  const game=new Match([{id:0,role:'shepherd'},{id:1,role:'wolf'}],()=>{},{...DEFAULT_SETTINGS,shotRange:2});
+  game.time=0;
   const bot=game.characters.get(0);
   bot.bot=true;
   for(const u of game.living()) if(u!==bot) Object.assign(u,{x:9,z:0,rest:30});
@@ -146,7 +166,7 @@ test('bot shepherds close the distance before firing and cannot shoot across the
   assert.equal(bot.cooldown.shoot,0);
   for(let i=0;i<160 && !game.shooter;i++) game.bot(bot,.05);
   assert.equal(game.shooter,1);
-  assert.ok(bot.x>=9-SHOT_RANGE);
+  assert.ok(bot.x>=9-2);
 });
 
 test('a custom flock counts only real sheep and losing the last one ends the round',()=>{

@@ -102,13 +102,16 @@ test('only the lobby host may save valid settings and they persist for the room'
   host.send('create',{private:false,name:'Host'});
   const {code,settings:defaults}=await host.next('room');
   assert.deepEqual(defaults,DEFAULT_SETTINGS);
+  assert.equal(defaults.shotRange,3.5);
   guest.send('join',{code,name:'Guest'});
   await host.next('room',r=>r.members.length===2);
-  const custom={round:30,whistle:1,dog:900,shoot:4,miss:6,eat:8,sheep:21};
+  const custom={round:30,whistle:1,dog:900,shoot:4,miss:6,eat:8,sheep:21,shotRange:2.5};
   guest.send('settings',{settings:custom});
   assert.match((await guest.next('error')).message,/host/);
   for(const invalid of [null,{}, {...custom,round:29}, {...custom,round:1801}, {...custom,dog:0},
     {...custom,sheep:0}, {...custom,sheep:33}, {...custom,sheep:1.2}, {...custom,sheep:'8'}, {...custom,sheep:null},
+    {...custom,shotRange:1}, {...custom,shotRange:6.5}, {...custom,shotRange:2.25},
+    {...custom,shotRange:'4'}, {...custom,shotRange:null},
     {...custom,shoot:901}, {...custom,miss:1.5}, {...custom,eat:'3'}, {...custom,extra:1}]) {
     host.send('settings',{settings:invalid});
     assert.match((await host.next('error')).message,/round time/);
