@@ -1,4 +1,4 @@
-import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED, move, movePlayer, MAPS, clearRocks } from './public/rules.js';
+import { FIELD, BITE_RANGE, DEFAULT_SETTINGS, COUNTDOWN, SPEED, move, movePlayer, MAPS, clearRocks, withinShot, OUT_OF_RANGE, flockSize } from './public/rules.js';
 
 // The offline client runs the same simulation as a multiplayer room.
 const id = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n=>n.toString(16).padStart(2,'0')).join('');
@@ -58,7 +58,7 @@ export class Match {
     this.call = null;
     const wolves = players.filter(p => p.role === 'wolf').length;
     const shepherds = players.length - wolves;
-    const count = 12 + 2 * (wolves - 1);
+    const count = flockSize(this.settings,wolves);
     const spots = [];
     for (let i = 0; i < count + wolves; i++) {
       let spot = this.point();
@@ -179,6 +179,7 @@ export class Match {
       } else if (action === 'shoot') {
         const b = this.units.find(u => u.id === target && u.alive && u.type !== 'shepherd');
         if (!b) return 'Aim at a sheep.';
+        if (!withinShot(a,b)) return OUT_OF_RANGE;
         a.angle = Math.atan2(b.x - a.x, b.z - a.z);
         a.cooldown.shoot = this.time + (b.type === 'wolf' ? this.settings.shoot : this.settings.miss);
         b.alive = false;
@@ -245,10 +246,16 @@ export class Match {
     const hunters=this.living('shepherd').filter(b=>b.bot);
     if (hunters[this.shooter%hunters.length]!==a) return;
     const flock=this.living().filter(b=>b.type!=='shepherd');
-    if(!flock.length) return;
-    const best=Math.max(...flock.map(b=>b.suspicion||0));
-    const pool=Math.random()<ai.accuracy ? flock.filter(b=>(b.suspicion||0)===best) : flock;
+    const nearby=flock.filter(b=>withinShot(a,b));
+    if(!nearby.length) {
+      // Close the gap without wasting the team's next shot.
+      a.dest=flock.sort(byDistance(a))[0];
+      return;
+    }
+    const best=Math.max(...nearby.map(b=>b.suspicion||0));
+    const pool=Math.random()<ai.accuracy ? nearby.filter(b=>(b.suspicion||0)===best) : nearby;
     this.action(a.owner,'shoot',pick(pool).id);
+    a.dest=null;
     this.shooter++;
     this.nextShot=this.time+ai.aim/Math.sqrt(hunters.length);
     for(const b of flock) b.suspicion=(b.suspicion||0)*.45;
