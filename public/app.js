@@ -1,7 +1,7 @@
-import { bindStick, toWorld } from './controls.js';
+import { bindStick, toWorld, keyboardAction, SHORTCUTS } from './controls.js';
 import { title, icon, mapArt, abilityIcon } from './icons.js';
 import { MAPS, LEVELS, teamSizes, CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings,
-  flockSize, SHEEP_LIMITS, OUT_OF_RANGE } from './rules.js';
+  flockSize, SHEEP_LIMITS, SHOT_LIMITS, OUT_OF_RANGE } from './rules.js';
 import * as audio from './sound.js';
 
 const $ = selector => document.querySelector(selector);
@@ -402,8 +402,8 @@ const cooldownRows = [
 function showSettings(values=rules()) {
   const edit=isHost();
   const {min,max}=COOLDOWN_LIMITS;
-  const input=(name,label,value,lo,hi)=>
-    `<input type="number" inputmode="numeric" required name="${name}" aria-label="${label}" min="${lo}" max="${hi}" step="1" value="${value}" autocomplete="off">`;
+  const input=(name,label,value,lo,hi,increment=1)=>
+    `<input type="number" inputmode="${increment<1?'decimal':'numeric'}" required name="${name}" aria-label="${label}" min="${lo}" max="${hi}" step="${increment}" value="${value}" autocomplete="off">`;
   const step=(key,label,dir)=>`<button type="button" class="step" data-action="adjust" data-key="${key}" data-dir="${dir}"
     aria-label="${dir<0?'Decrease':'Increase'} ${label}">${dir<0?'−':'+'}</button>`;
   const range=format(ROUND_LIMITS.min)+' to '+format(ROUND_LIMITS.max);
@@ -419,6 +419,11 @@ function showSettings(values=rules()) {
         ${edit?`<label class="auto-count" title="Scale with the number of wolves"><input type="checkbox" id="auto-sheep" ${values.sheep==null?'checked':''}>Auto</label>
           <div class="stepper">${step('sheep','real sheep',-1)}${input('sheep','Real sheep',previewSheep(values),SHEEP_LIMITS.min,SHEEP_LIMITS.max)}${step('sheep','real sheep',1)}</div>`:
           `<b>${previewSheep(values)}</b>`}
+      </div>
+      <div class="duration radius-setting">
+        ${icon('shoot')}<div>Shooting radius${edit?`<small>${SHOT_LIMITS.min}–${SHOT_LIMITS.max} units</small>`:''}</div>
+        ${edit?`<div class="stepper">${step('shotRange','shooting radius',-1)}${input('shotRange','Shooting radius',values.shotRange,SHOT_LIMITS.min,SHOT_LIMITS.max,SHOT_LIMITS.step)}${step('shotRange','shooting radius',1)}</div>`:
+          `<b>${values.shotRange} units</b>`}
       </div>
       <h3>Cooldowns ${edit?`<small>${min}–${max} seconds</small>`:''}</h3>
       <div class="cooldowns">${cooldownRows.map(([key,label,symbol])=>
@@ -437,7 +442,7 @@ function showSettings(values=rules()) {
   form.onsubmit=e=>{
     e.preventDefault();
     const read=key=>form.elements.namedItem(key).valueAsNumber;
-    const settings={round:read('minutes')*60+read('seconds')};
+    const settings={round:read('minutes')*60+read('seconds'),shotRange:read('shotRange')};
     if(!auto.checked) settings.sheep=read('sheep');
     for(const [key] of cooldownRows) settings[key]=read(key);
     if(!validSettings(settings)) return toast('Round time must be '+range+'.');
@@ -447,12 +452,12 @@ function showSettings(values=rules()) {
 
 function help(){
   const times=rules();
-  const control=(action,key)=>touchUI()?abilityIcon(action):`<kbd>${key}</kbd>`;
+  const control=action=>touchUI()?abilityIcon(action):`<kbd>${SHORTCUTS[action]}</kbd>`;
   modal('help','How to Play',`
    <p style="margin-bottom:14px">Each round, about 30% of players become shepherds and 70% become hidden wolves. The game picks roles at random, with at least one shepherd. Ordinary sheep are computer-controlled.</p>
-   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). ${touchUI()?'Tap':'Click'} a sheep inside your dashed ring to shoot. The ring dims while you reload. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
-   <p class="footnote">${control('whistle','Q')} Whistle to gather the flock (${times.whistle}s). ${control('dog','F')} Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
-   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and ${touchUI()?'tap':'press'} ${control('eat','E')} to bite a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>
+   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). ${touchUI()?'Tap':'Click'} a sheep inside your dashed ring to shoot. The ring shows your shooting radius (${times.shotRange} units) and dims while you reload. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
+   <p class="footnote">${control('whistle')} Whistle to gather the flock (${times.whistle}s). ${control('dog')} Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
+   <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and ${touchUI()?'tap':'press'} ${control('eat')} to bite a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>
    ${room?'':'<p class="footnote">In Round Settings, choose how many real sheep to include or leave Auto on to scale the flock with the wolves. For offline games, open this page online once and wait for Offline ready.</p>'}
    <p class="footnote">The gold marker is you. ${touchUI()?'Drag the joystick to move. Use your other thumb for abilities.':'Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys. Press <kbd>Esc</kbd> for the menu.'}</p>
    <div class="actions">${button('Got it','close','yellow','check')}</div>`);
@@ -477,7 +482,7 @@ function result(){
 function prepareView() {
   viewPromise ||= import('./view.js').then(mod => {
     view = mod.createView(field, target=>act('shoot',target), announce);
-    if (playing()) { view.start(room.map); if(frame) view.update(frame); movement(); }
+    if (playing()) { view.start(room.map,rules().shotRange); if(frame) view.update(frame); movement(); }
   }).catch(e=>{ console.error(e); viewPromise=null; toast('3D graphics could not load. Enable WebGL 2 and reload.'); });
   return viewPromise;
 }
@@ -491,18 +496,18 @@ function beginField() {
   field.classList.remove('spectating');
   tools();
   const wolf = room.role==='wolf';
-  const skill = (key,label,shortcut,color) =>
+  const skill = (key,label,color) =>
     `<button type="button" data-action="${key}" id="${key}" class="disk ability ${color}"
-       aria-label="${label}" aria-keyshortcuts="${shortcut}" disabled>${abilityIcon(key)}</button>`;
+       aria-label="${label}" aria-keyshortcuts="${SHORTCUTS[key]}" disabled>${abilityIcon(key)}</button>`;
   $('#hud').innerHTML = `<div class="stats"><span class="job">${icon(room.role)}<b>${cap(room.role)}</b></span>
     <span>${icon('sheep')}<b id="sheep">–</b> ${icon('wolf')}<b id="wolves">–</b></span>
     <span class="round-clock" role="timer" aria-label="Time left" title="Wolves win if any survive until zero">${icon('clock')}<b id="timeLeft">${format(rules().round)}</b></span></div>
     <div class="controls"><span class="hint"><kbd>W A S D</kbd> Move</span>${wolf?
-      skill('eat','Bite','E','yellow'):
-      skill('whistle','Whistle','Q','blue')+skill('dog','Call dog','F','yellow')}</div>
+      skill('eat','Bite','yellow'):
+      skill('whistle','Whistle','blue')+skill('dog','Call dog','yellow')}</div>
     ${wolf?'':'<div id="shoot" role="status" aria-label="Ready to shoot">'+icon('shoot')+'<span>Click to shoot</span></div>'}`;
   field.setAttribute('aria-label',MAPS[room.map]?.name ?? 'Meadow');
-  if (view) view.start(room.map);
+  if (view) view.start(room.map,rules().shotRange);
   else prepareView();
 }
 function endField() {
@@ -577,8 +582,8 @@ window.addEventListener('keydown', e=>{
   if(e.code==='Escape') { e.preventDefault(); return gameMenu(); }
   if(paused()) return;
   if(arrows.includes(e.code)) { e.preventDefault(); held.add(e.code); movement(); }
-  const action={KeyQ:'whistle',KeyF:'dog',KeyE:'eat'}[e.code];
-  if(action && $('#'+action)) act(action);
+  const action=keyboardAction(room.role,e.code);
+  if(action) act(action);
 });
 window.addEventListener('keyup',e=>{ if(held.delete(e.code)) movement(); });
 window.addEventListener('blur',()=>{ clearControls();movement(); });

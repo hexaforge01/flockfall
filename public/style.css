@@ -148,7 +148,8 @@ kbd{font:800 .9em Nunito;display:inline-flex;align-items:center;justify-content:
 .duration small,#timings h3 small{display:block;font:800 13px/1.4 Nunito;color:#805638}
 .duration label{display:flex;align-items:baseline;gap:4px;font-size:15px}
 .flock-setting{margin-top:9px;background:#d3f3c3}
-.flock-setting .stepper{flex:none}
+.radius-setting{margin-top:9px;background:#c6edff}
+.duration .stepper{flex:none}
 .flock-setting .auto-count{align-items:center;cursor:pointer;padding:8px 4px;gap:5px}
 #auto-sheep{margin:0;accent-color:#217353;width:18px;height:18px;cursor:pointer}
 #timings input[type=number]{appearance:textfield;border:2px solid #806146;border-radius:10px;box-shadow:inset 0 3px #f3dfbf;background:#fffdf3;font:600 20px Fredoka;text-align:center;padding:4px 2px;width:52px;height:38px;user-select:text}
@@ -167,21 +168,28 @@ kbd{font:800 .9em Nunito;display:inline-flex;align-items:center;justify-content:
 .step:active{transform:translateY(2px);box-shadow:none}
 #timings .minor{font-size:16px;margin-top:14px}
 dialog:has(.room-settings) .list{max-height:clamp(110px,calc(92dvh - 505px),225px)}
-@media(max-height:720px){dialog:has(.room-settings),dialog:has(#timings){padding-top:18px;padding-bottom:20px}
-dialog:has(.room-settings) h2,dialog:has(#timings) h2{margin-bottom:12px}
-.timing{padding:5px 0;min-height:44px}.split,.room-settings{margin-top:11px}
-#timings .duration{padding-block:8px}
+@media(max-height:800px){dialog:has(#timings){padding-top:18px;padding-bottom:20px}
+dialog:has(#timings) h2{margin-bottom:12px}
+#timings .timing{padding:4px 0;min-height:44px}
+#timings .duration{padding-block:7px}
 #timings .actions{margin-top:15px}}
+@media(max-height:720px){dialog:has(.room-settings){padding-top:18px;padding-bottom:20px}
+dialog:has(.room-settings) h2{margin-bottom:12px}
+.split,.room-settings{margin-top:11px}
+#timings h3{margin:9px 3px 5px}
+#timings .minor{margin-top:8px}
+#timings .duration{padding-block:5px}
+#timings .duration+.duration{margin-top:6px}}
 @media(max-width:440px){
   .timing{font-size:15px;gap:5px}.timing svg{width:19px}.cooldowns{padding:0 8px}.stepper{gap:4px}
   .duration,.room-settings{font-size:16px;padding:9px 8px;gap:5px}.duration label{font-size:13px}.duration small{font-size:11px}
   #timings input[type=number]{width:44px;font-size:17px}.room-settings small{display:none}
   .room-settings .flock-total,.room-settings b{font-size:17px}
   .flock-setting .auto-count{padding-inline:0}
-  .flock-setting>svg{width:23px;height:23px}}
+  .flock-setting>svg,.radius-setting>svg{width:23px;height:23px}}
 @media(max-width:370px){
-  .flock-setting>svg{display:none}
-  .flock-setting .stepper{gap:3px}
+  .flock-setting>svg,.radius-setting>svg{display:none}
+  .duration .stepper{gap:3px}
   .room-settings .flock-total,.room-settings b{font-size:16px;gap:2px}}
 
 /* Map and bot selection */

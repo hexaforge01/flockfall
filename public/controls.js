@@ -1,3 +1,13 @@
+export const SHORTCUTS = {whistle:'E', dog:'F', eat:'E'};
+
+export function keyboardAction(role,code) {
+  if(role==='shepherd') {
+    if(code==='Key'+SHORTCUTS.whistle) return 'whistle';
+    if(code==='Key'+SHORTCUTS.dog) return 'dog';
+  }
+  if(role==='wolf' && code==='Key'+SHORTCUTS.eat) return 'eat';
+}
+
 // The portrait camera looks down the long axis of the field. Its right is
 // world -Z, so dragging up always moves toward the top of the display.
 export function toWorld(x,z,portrait) {

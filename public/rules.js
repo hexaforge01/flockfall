@@ -3,6 +3,7 @@ export const FIELD = { x: 11, z: 6 };
 export const CAPACITY = 8;
 export const BITE_RANGE = 1.85;
 export const SHOT_RANGE = 3.5;
+export const SHOT_LIMITS = {min:1.5, max:6, step:.5};
 export const OUT_OF_RANGE = 'Out of range. Move closer.';
 export const SHEEP_LIMITS = {min:1, max:32};
 export const DELAY = { whistle: 12, dog: 15, shoot: 4, miss: 9, eat: 7 };
@@ -10,8 +11,8 @@ export const COUNTDOWN = 3;
 export const ROUND_SECONDS = 5 * 60;
 export const SPEED = { shepherd: 4.5, wolf: 3.55 };
 
-export function withinShot(a,b) {
-  return Math.hypot(a.x-b.x,a.z-b.z) <= SHOT_RANGE;
+export function withinShot(a,b,radius) {
+  return Math.hypot(a.x-b.x,a.z-b.z) <= radius;
 }
 
 // Leaving the override unset keeps the flock proportional to the wolf team.
@@ -37,7 +38,7 @@ function translate(a, dx, dz, k) {
   if (dx || dz) a.angle = Math.atan2(dx, dz);
 }
 
-export const DEFAULT_SETTINGS = Object.freeze({round:ROUND_SECONDS, ...DELAY});
+export const DEFAULT_SETTINGS = Object.freeze({round:ROUND_SECONDS, shotRange:SHOT_RANGE, ...DELAY});
 export const ROUND_LIMITS = {min:30, max:30 * 60};
 export const COOLDOWN_LIMITS = {min:1, max:15 * 60};
 
@@ -47,9 +48,11 @@ export function validSettings(settings) {
   const keys = Object.keys(DEFAULT_SETTINGS);
   if (Object.hasOwn(settings,'sheep')) keys.push('sheep');
   return Object.keys(settings).length === keys.length && keys.every(key=>{
-    const limits = key === 'sheep' ? SHEEP_LIMITS : key === 'round' ? ROUND_LIMITS : COOLDOWN_LIMITS;
-    return Object.hasOwn(settings,key) && Number.isInteger(settings[key]) &&
-      settings[key] >= limits.min && settings[key] <= limits.max;
+    const limits = key === 'shotRange' ? SHOT_LIMITS : key === 'sheep' ? SHEEP_LIMITS :
+      key === 'round' ? ROUND_LIMITS : COOLDOWN_LIMITS;
+    const value=settings[key];
+    return Object.hasOwn(settings,key) && Number.isFinite(value) &&
+      value >= limits.min && value <= limits.max && Number.isInteger(value / (limits.step ?? 1));
   });
 }
 

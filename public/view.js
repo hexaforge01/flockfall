@@ -351,18 +351,19 @@ function ring(scene,color) {
 
 // Draw once in field coordinates. Both renderers use this same range guide.
 const edgeX=FIELD.x+.65, edgeZ=FIELD.z+.65;
-function shotGuide(scene) {
+function shotGuide(scene,radius) {
   const image=document.createElement('canvas');
   image.width=image.height=512;
   const ctx=image.getContext('2d');
-  const size=2*SHOT_RANGE+.3;
+  const size=2*radius+.3;
   ctx.translate(256,256);
   ctx.scale(512/size,512/size);
   ctx.beginPath();
-  ctx.arc(0,0,SHOT_RANGE,0,2*pi);
+  ctx.arc(0,0,radius,0,2*pi);
   ctx.fillStyle='#fff8af1c';
   ctx.fill();
-  const step=2*pi*SHOT_RANGE/32;
+  // Eight dashes per unit of radius keep half-unit steps seamless.
+  const step=pi/4;
   ctx.setLineDash([step*.58,step*.42]);
   ctx.lineCap='round';
   ctx.lineWidth=.15;
@@ -672,7 +673,7 @@ export function createView(container, shoot, hint) {
   pointer.add(outline);
   scene.add(pointer);
   const mark=ring(scene,'#ffe13e'), target=ring(scene,'#ff5042');
-  const guide=shotGuide(scene);
+  let guide, shotRange;
   const cursor=new T.Vector2(-5,-5), projection=new T.Vector3();
   const player=new PlayerMotion(), playback=new FlockClock();
   let current, loop, last, ready=false;
@@ -705,7 +706,7 @@ export function createView(container, shoot, hint) {
     const u=aim(touch);
     if(touch) cursor.set(-5,-5);
     if(!u || !player.pose || current.remaining.shoot || current.time<0) return;
-    if(withinShot(player.pose,u.root.position)) shoot(u.id);
+    if(withinShot(player.pose,u.root.position,shotRange)) shoot(u.id);
     else hint(OUT_OF_RANGE,1.4);
   });
   function spawn(id,type,x,z,angle,coat) {
@@ -843,7 +844,7 @@ export function createView(container, shoot, hint) {
       mark.scale.setScalar(.836+.027*Math.sin(4*t));
     }
     const selected=current?.team ? prey : aim();
-    const out=!!selected && !current.team && !withinShot(player.pose,selected.root.position);
+    const out=!!selected && !current.team && !withinShot(player.pose,selected.root.position,shotRange);
     target.visible=!!selected && !out;
     if(target.visible) {
       target.position.set(selected.root.position.x,.107,selected.root.position.z);
@@ -876,8 +877,17 @@ export function createView(container, shoot, hint) {
   return { update, effect, stop,
     input(x,z,seq) { player.input(x,z,seq,performance.now()); },
     pause() { player.reset(); playback.reset(); },
-    start(next='meadow') {
+    start(next='meadow',radius=SHOT_RANGE) {
       stop();
+      if(radius!==shotRange) {
+        if(guide) {
+          guide.removeFromParent();
+          guide.material.map.dispose();
+          guide.material.dispose();
+        }
+        shotRange=radius;
+        guide=shotGuide(scene,radius);
+      }
       changeMap(next);
       last=performance.now();
       slowFrames=0;
