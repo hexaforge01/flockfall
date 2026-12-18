@@ -49,7 +49,7 @@ export class Match {
     this.rocks=MAPS[map].rocks;
     this.ai=AI[difficulty];
     this.emit = emit;
-    this.settings = Object.freeze({...settings});
+    this.settings = Object.freeze({...DEFAULT_SETTINGS,...settings});
     this.time = -COUNTDOWN;
     this.units = [];
     this.characters = new Map();
@@ -179,7 +179,7 @@ export class Match {
       } else if (action === 'shoot') {
         const b = this.units.find(u => u.id === target && u.alive && u.type !== 'shepherd');
         if (!b) return 'Aim at a sheep.';
-        if (!withinShot(a,b)) return OUT_OF_RANGE;
+        if (!withinShot(a,b,this.settings.shotRange)) return OUT_OF_RANGE;
         a.angle = Math.atan2(b.x - a.x, b.z - a.z);
         a.cooldown.shoot = this.time + (b.type === 'wolf' ? this.settings.shoot : this.settings.miss);
         b.alive = false;
@@ -246,7 +246,7 @@ export class Match {
     const hunters=this.living('shepherd').filter(b=>b.bot);
     if (hunters[this.shooter%hunters.length]!==a) return;
     const flock=this.living().filter(b=>b.type!=='shepherd');
-    const nearby=flock.filter(b=>withinShot(a,b));
+    const nearby=flock.filter(b=>withinShot(a,b,this.settings.shotRange));
     if(!nearby.length) {
       // Close the gap without wasting the team's next shot.
       a.dest=flock.sort(byDistance(a))[0];

@@ -171,8 +171,10 @@ export function makeServer() {
     if (m.type === 'settings') {
       if (!host) return error('Only the host can change round settings.');
       if (r.phase !== 'lobby') return error('Return to the lobby to change round settings.');
-      if (!validSettings(m.settings)) return error('Check the round time, sheep count and cooldowns.');
-      r.settings = Object.freeze({...m.settings});
+      // A tab opened before the radius update can still save the other settings.
+      const settings = {shotRange:r.settings.shotRange,...m.settings};
+      if (!validSettings(settings)) return error('Check the round time, sheep count, shooting radius and cooldowns.');
+      r.settings = Object.freeze(settings);
       update(r);
       return send(ws, {type:'settingsSaved'});
     }
