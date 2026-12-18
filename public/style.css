@@ -110,6 +110,7 @@ kbd{font:800 .9em Nunito;display:inline-flex;align-items:center;justify-content:
 .controls button:disabled{opacity:.91;filter:saturate(.54)}
 #field canvas{outline:none;cursor:default}
 #field canvas.target{cursor:crosshair}
+#field canvas.out-of-range{cursor:not-allowed}
 @media(max-aspect-ratio: 7/5){
   :root{--scale:1.15vw;--button:1.95vw}
   #landscape{background-size:auto 100%;background-position:45% 50%}
@@ -140,12 +141,17 @@ kbd{font:800 .9em Nunito;display:inline-flex;align-items:center;justify-content:
 .room-settings span,.duration div,.timing span{flex:1}
 .room-settings b,.duration b,.timing b{font:400 21px Lilita}
 .room-settings small{padding:3px 8px;border-radius:12px;font:800 12px Nunito;color:#225160;background:#93dde9}
-.room-settings svg:last-child{width:18px;height:18px}
+.room-settings>svg:last-child{width:18px;height:18px}
+.room-settings .flock-total,.room-settings b{display:flex;align-items:center;gap:4px;font:400 20px Lilita;white-space:nowrap}
 .duration{background:#ffe397;padding:12px;gap:8px}
 .duration>svg{width:28px;height:28px}
 .duration small,#timings h3 small{display:block;font:800 13px/1.4 Nunito;color:#805638}
 .duration label{display:flex;align-items:baseline;gap:4px;font-size:15px}
-#timings input{appearance:textfield;border:2px solid #806146;border-radius:10px;box-shadow:inset 0 3px #f3dfbf;background:#fffdf3;font:600 20px Fredoka;text-align:center;padding:4px 2px;width:52px;height:38px;user-select:text}
+.flock-setting{margin-top:9px;background:#d3f3c3}
+.flock-setting .stepper{flex:none}
+.flock-setting .auto-count{align-items:center;cursor:pointer;padding:8px 4px;gap:5px}
+#auto-sheep{margin:0;accent-color:#217353;width:18px;height:18px;cursor:pointer}
+#timings input[type=number]{appearance:textfield;border:2px solid #806146;border-radius:10px;box-shadow:inset 0 3px #f3dfbf;background:#fffdf3;font:600 20px Fredoka;text-align:center;padding:4px 2px;width:52px;height:38px;user-select:text}
 #timings input::-webkit-inner-spin-button,#timings input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #timings input:focus-visible{outline:3px solid #228ba6;outline-offset:1px}
 #timings input:invalid{border-color:#c43427}
@@ -163,11 +169,20 @@ kbd{font:800 .9em Nunito;display:inline-flex;align-items:center;justify-content:
 dialog:has(.room-settings) .list{max-height:clamp(110px,calc(92dvh - 505px),225px)}
 @media(max-height:720px){dialog:has(.room-settings),dialog:has(#timings){padding-top:18px;padding-bottom:20px}
 dialog:has(.room-settings) h2,dialog:has(#timings) h2{margin-bottom:12px}
-.timing{padding:5px 0}.split,.room-settings{margin-top:11px}}
+.timing{padding:5px 0;min-height:44px}.split,.room-settings{margin-top:11px}
+#timings .duration{padding-block:8px}
+#timings .actions{margin-top:15px}}
 @media(max-width:440px){
   .timing{font-size:15px;gap:5px}.timing svg{width:19px}.cooldowns{padding:0 8px}.stepper{gap:4px}
   .duration,.room-settings{font-size:16px;padding:9px 8px;gap:5px}.duration label{font-size:13px}.duration small{font-size:11px}
-  #timings input{width:44px;font-size:17px}.room-settings small{display:none}}
+  #timings input[type=number]{width:44px;font-size:17px}.room-settings small{display:none}
+  .room-settings .flock-total,.room-settings b{font-size:17px}
+  .flock-setting .auto-count{padding-inline:0}
+  .flock-setting>svg{width:23px;height:23px}}
+@media(max-width:370px){
+  .flock-setting>svg{display:none}
+  .flock-setting .stepper{gap:3px}
+  .room-settings .flock-total,.room-settings b{font-size:16px;gap:2px}}
 
 /* Map and bot selection */
 .mint{--from:#a7f69d;--to:#61dca8;--edge:#2ba277}

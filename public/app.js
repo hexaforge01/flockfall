@@ -1,6 +1,7 @@
 import { bindStick, toWorld } from './controls.js';
 import { title, icon, mapArt, abilityIcon } from './icons.js';
-import { MAPS, LEVELS, teamSizes, CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings } from './rules.js';
+import { MAPS, LEVELS, teamSizes, CAPACITY, DEFAULT_SETTINGS, COOLDOWN_LIMITS, ROUND_LIMITS, validSettings,
+  flockSize, SHEEP_LIMITS, OUT_OF_RANGE } from './rules.js';
 import * as audio from './sound.js';
 
 const $ = selector => document.querySelector(selector);
@@ -147,7 +148,10 @@ function receive(m) {
       invite='';
     }
   } else if(m.type==='rooms') renderRooms(m.list);
-  else if(m.type==='error') toast(m.message);
+  else if(m.type==='error') {
+    if(m.message===OUT_OF_RANGE) announce(m.message,1.4);
+    else toast(m.message);
+  }
   else if(m.type==='settingsSaved') {
     if (active==='settings' && room?.phase==='lobby') lobby();
   } else if(m.type==='left') {
@@ -164,6 +168,7 @@ function receive(m) {
       if(active==='settings') {
         // Keep unsaved edits intact when players arrive, leave or reconnect.
         if (!isHost() || !wasHost) showSettings();
+        else if($('#auto-sheep')?.checked) $('#timings input[name=sheep]').value=previewSheep(DEFAULT_SETTINGS);
       } else lobby();
       prepareView();
     } else if(m.phase==='play') {
@@ -179,8 +184,8 @@ function receive(m) {
     frame=m;
     if(m.time<0) {
       const wolf=room.role==='wolf';
-      const hint=touchUI() ? (wolf?'Move close and tap the fangs to bite.':'Tap a sheep to shoot. Find the wolves!') :
-        (wolf?'Eat the flock or survive until time runs out!':'Find every wolf before time runs out!');
+      const hint=wolf ? (touchUI()?'Move close and tap the fangs to bite.':'Eat the flock or survive until time runs out!') :
+        (touchUI()?'Tap a sheep inside the dashed ring.':'Click a sheep inside the dashed ring to shoot.');
       announce(hint,1.4);
     }
     if (playing()) { view?.update(m); updateHud(); }
@@ -275,11 +280,16 @@ function mapOptions() {
       `<button class="map-tile" data-action="map" data-key="${key}" aria-pressed="${key===room.map}" ${edit?'':'disabled'}>
        ${mapArt(key)}<span>${info.name}</span></button>`).join('')}</div>`;
 }
+function previewSheep(settings) {
+  const size=offline()?offlineSetup.bots+1:room.members.length;
+  return flockSize(settings,teamSizes(size).wolves);
+}
 function roundButton() {
-  const custom=Object.keys(DEFAULT_SETTINGS).some(k=>rules()[k]!==DEFAULT_SETTINGS[k]);
+  const custom=Object.keys(rules()).some(k=>rules()[k]!==DEFAULT_SETTINGS[k]);
   return `<button class="room-settings" data-action="settings">
-      ${icon('clock')}<span>Round Settings</span>${custom?'<small>Custom</small>':''}
-      <b>${format(rules().round)}</b>${icon(isHost()?'pencil':'help')}
+      <span>Round Settings</span>${custom?'<small>Custom</small>':''}
+      <strong class="flock-total" aria-label="${previewSheep(rules())} real sheep">${icon('sheep')}${previewSheep(rules())}</strong>
+      <b>${icon('clock')}${format(rules().round)}</b>${icon(isHost()?'pencil':'help')}
     </button>`;
 }
 function openSolo() {
@@ -404,6 +414,12 @@ function showSettings(values=rules()) {
         ${edit?`<label>${input('minutes','Round minutes',Math.floor(values.round/60),0,Math.floor(ROUND_LIMITS.max/60))} min</label>
           <label>${input('seconds','Round seconds',values.round%60,0,59)} sec</label>`:`<b>${format(values.round)}</b>`}
       </div>
+      <div class="duration flock-setting">
+        ${icon('sheep')}<div>Real sheep<small>${edit?SHEEP_LIMITS.min+'–'+SHEEP_LIMITS.max:values.sheep==null?'Auto':'Custom'}</small></div>
+        ${edit?`<label class="auto-count" title="Scale with the number of wolves"><input type="checkbox" id="auto-sheep" ${values.sheep==null?'checked':''}>Auto</label>
+          <div class="stepper">${step('sheep','real sheep',-1)}${input('sheep','Real sheep',previewSheep(values),SHEEP_LIMITS.min,SHEEP_LIMITS.max)}${step('sheep','real sheep',1)}</div>`:
+          `<b>${previewSheep(values)}</b>`}
+      </div>
       <h3>Cooldowns ${edit?`<small>${min}–${max} seconds</small>`:''}</h3>
       <div class="cooldowns">${cooldownRows.map(([key,label,symbol])=>
         `<div class="timing">${icon(symbol)}<span>${label}</span>
@@ -415,10 +431,14 @@ function showSettings(values=rules()) {
     </form>`);
   if (!edit) return;
   const form=$('#timings');
+  const auto=$('#auto-sheep'), sheep=form.elements.namedItem('sheep');
+  sheep.oninput=()=>{auto.checked=false;};
+  auto.onchange=()=>{if(auto.checked) sheep.value=previewSheep(DEFAULT_SETTINGS);};
   form.onsubmit=e=>{
     e.preventDefault();
     const read=key=>form.elements.namedItem(key).valueAsNumber;
     const settings={round:read('minutes')*60+read('seconds')};
+    if(!auto.checked) settings.sheep=read('sheep');
     for(const [key] of cooldownRows) settings[key]=read(key);
     if(!validSettings(settings)) return toast('Round time must be '+range+'.');
     send('settings',{settings});
@@ -430,10 +450,10 @@ function help(){
   const control=(action,key)=>touchUI()?abilityIcon(action):`<kbd>${key}</kbd>`;
   modal('help','How to Play',`
    <p style="margin-bottom:14px">Each round, about 30% of players become shepherds and 70% become hidden wolves. The game picks roles at random, with at least one shepherd. Ordinary sheep are computer-controlled.</p>
-   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). ${touchUI()?'Tap a sheep':'Click a sheep'} to shoot. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
+   <div class="subpanel"><h3>${icon('shepherd')}Shepherd</h3><p>Catch every wolf before time runs out (${format(times.round)}). ${touchUI()?'Tap':'Click'} a sheep inside your dashed ring to shoot. The ring dims while you reload. Reloading takes ${times.shoot}s after hitting a wolf and ${times.miss}s after hitting a sheep.</p>
    <p class="footnote">${control('whistle','Q')} Whistle to gather the flock (${times.whistle}s). ${control('dog','F')} Call the dog to scatter it (${times.dog}s). Watch for sheep that react differently.</p></div>
    <div class="subpanel"><h3>${icon('wolf')}Wolf</h3><p>Follow whistles and run from the dog. Get close and ${touchUI()?'tap':'press'} ${control('eat','E')} to bite a sheep (${times.eat}s cooldown). Eat the whole flock or keep one wolf alive until time runs out to win.</p></div>
-   ${room?'':'<p class="footnote">Choose a map and edit Round Settings in the lobby. For offline games, open this page online once and wait for Offline ready.</p>'}
+   ${room?'':'<p class="footnote">In Round Settings, choose how many real sheep to include or leave Auto on to scale the flock with the wolves. For offline games, open this page online once and wait for Offline ready.</p>'}
    <p class="footnote">The gold marker is you. ${touchUI()?'Drag the joystick to move. Use your other thumb for abilities.':'Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys. Press <kbd>Esc</kbd> for the menu.'}</p>
    <div class="actions">${button('Got it','close','yellow','check')}</div>`);
 }
@@ -456,7 +476,7 @@ function result(){
 
 function prepareView() {
   viewPromise ||= import('./view.js').then(mod => {
-    view = mod.createView(field, target=>act('shoot',target));
+    view = mod.createView(field, target=>act('shoot',target), announce);
     if (playing()) { view.start(room.map); if(frame) view.update(frame); movement(); }
   }).catch(e=>{ console.error(e); viewPromise=null; toast('3D graphics could not load. Enable WebGL 2 and reload.'); });
   return viewPromise;
@@ -602,6 +622,7 @@ document.addEventListener('click', async e=>{
     case 'adjust':{
       const input=$('#timings').elements.namedItem(el.dataset.key);
       if(el.dataset.dir==='1') input.stepUp(); else input.stepDown();
+      input.dispatchEvent(new Event('input',{bubbles:true}));
       break;
     }
     case 'close':dismiss();break;

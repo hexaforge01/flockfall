@@ -2,10 +2,22 @@
 export const FIELD = { x: 11, z: 6 };
 export const CAPACITY = 8;
 export const BITE_RANGE = 1.85;
+export const SHOT_RANGE = 3.5;
+export const OUT_OF_RANGE = 'Out of range. Move closer.';
+export const SHEEP_LIMITS = {min:1, max:32};
 export const DELAY = { whistle: 12, dog: 15, shoot: 4, miss: 9, eat: 7 };
 export const COUNTDOWN = 3;
 export const ROUND_SECONDS = 5 * 60;
 export const SPEED = { shepherd: 4.5, wolf: 3.55 };
+
+export function withinShot(a,b) {
+  return Math.hypot(a.x-b.x,a.z-b.z) <= SHOT_RANGE;
+}
+
+// Leaving the override unset keeps the flock proportional to the wolf team.
+export function flockSize(settings,wolves) {
+  return settings.sheep ?? 12 + 2 * (wolves - 1);
+}
 
 // Both local prediction and the authoritative simulation use the same stride.
 export function movePlayer(a, dx, dz, speed, dt) {
@@ -33,8 +45,9 @@ export const COOLDOWN_LIMITS = {min:1, max:15 * 60};
 export function validSettings(settings) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false;
   const keys = Object.keys(DEFAULT_SETTINGS);
+  if (Object.hasOwn(settings,'sheep')) keys.push('sheep');
   return Object.keys(settings).length === keys.length && keys.every(key=>{
-    const limits = key === 'round' ? ROUND_LIMITS : COOLDOWN_LIMITS;
+    const limits = key === 'sheep' ? SHEEP_LIMITS : key === 'round' ? ROUND_LIMITS : COOLDOWN_LIMITS;
     return Object.hasOwn(settings,key) && Number.isInteger(settings[key]) &&
       settings[key] >= limits.min && settings[key] <= limits.max;
   });

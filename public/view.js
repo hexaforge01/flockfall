@@ -1,6 +1,6 @@
 import { decorate } from './scenery.js';
 import * as T from './three.module.js';
-import { FIELD, BITE_RANGE } from './rules.js';
+import { FIELD, BITE_RANGE, SHOT_RANGE, withinShot, OUT_OF_RANGE } from './rules.js';
 import { PlayerMotion, FlockClock, Track } from './motion.js';
 
 const pi = Math.PI;
@@ -349,6 +349,38 @@ function ring(scene,color) {
   return mesh;
 }
 
+// Draw once in field coordinates. Both renderers use this same range guide.
+const edgeX=FIELD.x+.65, edgeZ=FIELD.z+.65;
+function shotGuide(scene) {
+  const image=document.createElement('canvas');
+  image.width=image.height=512;
+  const ctx=image.getContext('2d');
+  const size=2*SHOT_RANGE+.3;
+  ctx.translate(256,256);
+  ctx.scale(512/size,512/size);
+  ctx.beginPath();
+  ctx.arc(0,0,SHOT_RANGE,0,2*pi);
+  ctx.fillStyle='#fff8af1c';
+  ctx.fill();
+  const step=2*pi*SHOT_RANGE/32;
+  ctx.setLineDash([step*.58,step*.42]);
+  ctx.lineCap='round';
+  ctx.lineWidth=.15;
+  ctx.strokeStyle='#553137a8';
+  ctx.stroke();
+  ctx.lineWidth=.085;
+  ctx.strokeStyle='#fffbd6';
+  ctx.stroke();
+  const map=new T.CanvasTexture(image);
+  map.colorSpace=T.SRGBColorSpace;
+  const mat=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,
+    clippingPlanes:[new T.Plane(new T.Vector3(1,0,0),edgeX),new T.Plane(new T.Vector3(-1,0,0),edgeX),
+      new T.Plane(new T.Vector3(0,0,1),edgeZ),new T.Plane(new T.Vector3(0,0,-1),edgeZ)]});
+  const guide=shadow(scene,mat,0,0,size,size);
+  guide.visible=false;
+  return guide;
+}
+
 // On a software renderer, redrawing every tuft of wool each frame can take
 // hundreds of milliseconds. Cache the same lit 3D models at 24 headings.
 // The fixed orthographic camera lets every instance share these images.
@@ -415,7 +447,7 @@ function cachedView(renderer,backdrop,camera,shade) {
     ctx.lineWidth=.12*r;
     ctx.stroke();
   }
-  function draw(units,effects,pointer,mark,target,t,map) {
+  function draw(units,effects,pointer,mark,target,guide,t,map) {
     ctx.drawImage(background,0,0);
     ctx.save();
     ctx.translate(canvas.width/2,(camera.top+.4*cos)*scale);
@@ -431,6 +463,18 @@ function cachedView(renderer,backdrop,camera,shade) {
       ctx.lineTo(x+.1*Math.sin(t*2.4+x*1.8+z),z-.13);
     }
     ctx.fill();
+    if(guide.visible) {
+      const {x,z}=project(guide.position), size=guide.scale.x;
+      const w=sideways?edgeZ:edgeX, h=sideways?edgeX:edgeZ;
+      ctx.save();
+      ctx.scale(1,sin);
+      ctx.beginPath();
+      ctx.rect(-w,-h,2*w,2*h);
+      ctx.clip();
+      ctx.globalAlpha=guide.material.opacity;
+      ctx.drawImage(guide.material.map.image,x-size/2,z-size/2,size,size);
+      ctx.restore();
+    }
     const depth=sideways?'x':'z';
     const ordered=Array.from(units.values()).sort((a,b)=>a.root.position[depth]-b.root.position[depth]);
     for(const u of ordered) {
@@ -506,8 +550,9 @@ function drift(map,t,plot) {
   }
 }
 
-export function createView(container, shoot) {
+export function createView(container, shoot, hint) {
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'});
+  renderer.localClippingEnabled=true;
   const gl=renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info');
   const software=info && /swiftshader|llvmpipe|softpipe|software raster/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
   let canvas=renderer.domElement, cache, slowFrames=0;
@@ -618,7 +663,7 @@ export function createView(container, shoot) {
   container.prepend(canvas);
   if(software) useCache();
   else resize();
-  const cast=new Shapes(scene,1600,true);
+  const cast=new Shapes(scene,1800,true);
   const units=new Map(),effects=[];
   const pointer = new T.Mesh(new T.ConeGeometry(.2,.35,4),new T.MeshBasicMaterial({color:'#ffe43c'}));
   pointer.rotation.z=pi;
@@ -627,6 +672,7 @@ export function createView(container, shoot) {
   pointer.add(outline);
   scene.add(pointer);
   const mark=ring(scene,'#ffe13e'), target=ring(scene,'#ff5042');
+  const guide=shotGuide(scene);
   const cursor=new T.Vector2(-5,-5), projection=new T.Vector3();
   const player=new PlayerMotion(), playback=new FlockClock();
   let current, loop, last, ready=false;
@@ -658,7 +704,9 @@ export function createView(container, shoot) {
     track(event);
     const u=aim(touch);
     if(touch) cursor.set(-5,-5);
-    if(u) shoot(u.id);
+    if(!u || !player.pose || current.remaining.shoot || current.time<0) return;
+    if(withinShot(player.pose,u.root.position)) shoot(u.id);
+    else hint(OUT_OF_RANGE,1.4);
   });
   function spawn(id,type,x,z,angle,coat) {
     const root=group(cast.root,x,0,z);
@@ -757,6 +805,11 @@ export function createView(container, shoot) {
     const playTime=playback.step(dt);
     player.advance(performance.now());
     pointer.visible=mark.visible=!!self;
+    guide.visible=self?.type==='shepherd';
+    if(guide.visible) {
+      guide.position.set(player.pose.x,.055,player.pose.z);
+      guide.material.opacity=current.remaining.shoot ? .45 : 1;
+    }
     let prey, nearest=BITE_RANGE;
     for (const u of units.values()) {
       const {root,body,head,legs,blob,ally}=u;
@@ -790,20 +843,22 @@ export function createView(container, shoot) {
       mark.scale.setScalar(.836+.027*Math.sin(4*t));
     }
     const selected=current?.team ? prey : aim();
-    target.visible=!!selected;
-    if(selected) {
+    const out=!!selected && !current.team && !withinShot(player.pose,selected.root.position);
+    target.visible=!!selected && !out;
+    if(target.visible) {
       target.position.set(selected.root.position.x,.107,selected.root.position.z);
       target.scale.setScalar(.791);
       target.material.color.set(current.team?'#fffade':'#fb5042');
     }
-    canvas.classList.toggle('target',!!selected && !current?.team);
+    canvas.classList.toggle('target',target.visible && !current.team);
+    canvas.classList.toggle('out-of-range',out);
     for(let i=effects.length-1;i>=0;i--) {
       const fx=effects[i];
       fx.time+=dt;
       if(fx.time>=fx.duration) destroy(i);
       else fx.step(fx.time/fx.duration);
     }
-    if(cache) cache.draw(units,effects,pointer,mark,target,t,map);
+    if(cache) cache.draw(units,effects,pointer,mark,target,guide,t,map);
     else {
       cast.draw();
       renderer.render(scene,camera);
