@@ -28,6 +28,22 @@ test('offline setup rejects unsupported maps, counts and difficulty',()=>{
   const valid={bots:1,difficulty:'normal',map:'winter',settings:DEFAULT_SETTINGS};
   for(const invalid of [{bots:0},{bots:1.5},{bots:8},{map:'arena'},{difficulty:'fake'}])
     assert.throws(()=>createSolo({...valid,...invalid},()=>{}));
+  for(const sheep of [0,1.5,33,'5',null]) {
+    assert.throws(()=>createSolo({...valid,settings:{...DEFAULT_SETTINGS,sheep}},()=>{}));
+  }
+});
+test('custom flock sizes on all maps leave team sizes unchanged',()=>{
+  for(const map of Object.keys(MAPS)) for(const sheep of [1,9,32]) {
+    let frame;
+    const solo=createSolo({bots:7,difficulty:'normal',map,settings:{...DEFAULT_SETTINGS,sheep}},m=>frame=m);
+    try {
+      solo.start();
+      assert.equal(frame.sheep,sheep);
+      assert.equal(frame.wolves,6);
+      assert.equal(frame.units.length,sheep+8);
+      assert.equal(frame.units.filter(u=>u[1]==='sheep').length,sheep+6);
+    } finally {solo.stop();}
+  }
 });
 test('offline pause freezes the game and resume restarts the clock',async t=>{
   const frames=[];
@@ -56,6 +72,7 @@ test('harder shepherds act sooner and harder wolves hunt sooner',()=>{
     assert.equal(game.call.action,'whistle');
     assert.ok(events.some(m=>m.action==='whistle'));
     game.time=ai.aim;
+    Object.assign(game.living('sheep')[0],{x:2,z:0});
     game.tick(.05);
     assert.ok(events.some(m=>m.action==='shoot'));
   }

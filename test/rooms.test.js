@@ -104,10 +104,11 @@ test('only the lobby host may save valid settings and they persist for the room'
   assert.deepEqual(defaults,DEFAULT_SETTINGS);
   guest.send('join',{code,name:'Guest'});
   await host.next('room',r=>r.members.length===2);
-  const custom={round:30,whistle:1,dog:900,shoot:4,miss:6,eat:8};
+  const custom={round:30,whistle:1,dog:900,shoot:4,miss:6,eat:8,sheep:21};
   guest.send('settings',{settings:custom});
   assert.match((await guest.next('error')).message,/host/);
   for(const invalid of [null,{}, {...custom,round:29}, {...custom,round:1801}, {...custom,dog:0},
+    {...custom,sheep:0}, {...custom,sheep:33}, {...custom,sheep:1.2}, {...custom,sheep:'8'}, {...custom,sheep:null},
     {...custom,shoot:901}, {...custom,miss:1.5}, {...custom,eat:'3'}, {...custom,extra:1}]) {
     host.send('settings',{settings:invalid});
     assert.match((await host.next('error')).message,/round time/);
@@ -126,7 +127,10 @@ test('only the lobby host may save valid settings and they persist for the room'
   host.send('start');
   const start=await guest.next('room',r=>r.phase==='play');
   assert.deepEqual(start.settings,custom);
-  assert.equal((await guest.next('frame')).secondsLeft,30);
+  const frame=await guest.next('frame');
+  assert.equal(frame.secondsLeft,30);
+  assert.equal(frame.sheep,21);
+  assert.equal((await host.next('frame')).sheep,21);
   host.send('settings',{settings:defaults});
   assert.match((await host.next('error')).message,/lobby/);
   host.send('leave');
@@ -140,6 +144,7 @@ test('only the lobby host may save valid settings and they persist for the room'
   const practice=await guest.next('room',r=>r.phase==='play');
   assert.ok(practice.practice);
   assert.deepEqual(practice.settings,defaults);
+  assert.equal((await guest.next('frame',m=>m.sheep===12)).sheep,12);
 });
 
 test('only the host can switch the map, shared by the directory, game and rematch',async t=>{

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../game.js';
 import { deal } from '../server.js';
-import { CAPACITY, COUNTDOWN, DELAY, ROUND_SECONDS, teamSizes } from '../public/rules.js';
+import { CAPACITY, COUNTDOWN, DELAY, ROUND_SECONDS, SHOT_RANGE, OUT_OF_RANGE, teamSizes, DEFAULT_SETTINGS } from '../public/rules.js';
 
 const setup = (roles=['shepherd','wolf']) => {
   const game=new Match(roles.map((role,id)=>({role,id})),()=>{});
@@ -67,6 +67,7 @@ test('one surviving wolf wins at zero, even with real sheep left',()=>{
   const results=[];
   game.emit=msg=>{if(msg.type==='end') results.push(msg);};
   const [one,two]=game.living('wolf');
+  Object.assign(one,{x:2,z:0});
   game.action(0,'shoot',one.id);
   game.time=299.99;
   assert.equal(game.snapshot(2).secondsLeft,1);
@@ -86,6 +87,7 @@ test('one surviving wolf wins at zero, even with real sheep left',()=>{
 test('catching the final wolf just before zero still wins for the shepherd',()=>{
   const game=setup();
   game.time=299.99;
+  Object.assign(game.characters.get(1),{x:0,z:2});
   game.action(0,'shoot',game.living('wolf')[0].id);
   game.tick(.05);
   assert.equal(game.winner,'shepherd');
@@ -107,10 +109,67 @@ test('whistling gathers AI sheep while a wolf must move manually',()=>{
   assert.ok(wolf.x>-10 && wolf.z>-5);
 });
 
+test('shooting is radial from each shepherd and rejects distant targets without a reload',()=>{
+  const game=setup(['shepherd','shepherd','wolf']);
+  const events=[];
+  game.emit=m=>events.push(m);
+  const [a,b,wolf]=[...game.characters.values()];
+  const sheep=game.living('sheep')[0];
+  Object.assign(a,{x:-3,z:-1});
+  Object.assign(b,{x:4,z:2});
+  Object.assign(sheep,{x:a.x+SHOT_RANGE*.8,z:a.z+SHOT_RANGE*.8});
+  Object.assign(wolf,{x:b.x+SHOT_RANGE,z:b.z});
+  for(const target of [wolf,sheep]) assert.equal(game.action(0,'shoot',target.id),OUT_OF_RANGE);
+  assert.equal(game.snapshot(0).remaining.shoot,0);
+  assert.ok(wolf.alive && sheep.alive);
+  assert.deepEqual(events,[]);
+  Object.assign(sheep,{x:a.x,z:a.z-SHOT_RANGE-.001});
+  assert.equal(game.action(0,'shoot',sheep.id),OUT_OF_RANGE);
+  sheep.z=a.z-SHOT_RANGE;
+  game.action(0,'shoot',sheep.id);
+  assert.equal(game.snapshot(0).remaining.shoot,DELAY.miss);
+  assert.ok(!sheep.alive);
+  game.action(1,'shoot',wolf.id);
+  assert.equal(game.winner,'shepherd');
+});
+
+test('bot shepherds close the distance before firing and cannot shoot across the field',()=>{
+  const game=setup();
+  const bot=game.characters.get(0);
+  bot.bot=true;
+  for(const u of game.living()) if(u!==bot) Object.assign(u,{x:9,z:0,rest:30});
+  bot.dest={x:1,z:0};
+  game.nextShot=0;
+  game.nextCall=60;
+  game.bot(bot,.05);
+  assert.equal(game.shooter,0);
+  assert.equal(bot.cooldown.shoot,0);
+  for(let i=0;i<160 && !game.shooter;i++) game.bot(bot,.05);
+  assert.equal(game.shooter,1);
+  assert.ok(bot.x>=9-SHOT_RANGE);
+});
+
+test('a custom flock counts only real sheep and losing the last one ends the round',()=>{
+  for(const action of ['eat','shoot']){
+    const game=new Match([{id:0,role:'shepherd'},{id:1,role:'wolf'}],()=>{},{...DEFAULT_SETTINGS,sheep:1});
+    game.time=0;
+    const [sheep]=game.living('sheep');
+    assert.equal(game.snapshot(0).sheep,1);
+    assert.equal(game.snapshot(0).units.filter(u=>u[1]==='sheep').length,2);
+    Object.assign(sheep,{x:2,z:0});
+    Object.assign(game.characters.get(1),{x:3.3,z:0});
+    game.action(action==='eat'?1:0,action,sheep.id);
+    assert.equal(game.winner,'wolf');
+  }
+});
+
 test('wrong shots cost sheep and time, and all wolves must be hit',()=>{
   const game=setup(['shepherd','wolf','wolf']);
   const [one,two]=game.living('wolf');
   const first=game.living('sheep')[0];
+  Object.assign(first,{x:0,z:-2});
+  Object.assign(one,{x:2,z:0});
+  Object.assign(two,{x:-2,z:0});
   game.action(0,'shoot',first.id);
   assert.equal(game.living('sheep').length,13);
   assert.equal(game.snapshot(0).remaining.shoot,DELAY.miss);
@@ -158,9 +217,11 @@ test('each match uses its own round duration and all five cooldowns',()=>{
   assert.equal(game.dog,null);
   game.action(0,'whistle');
   assert.equal(game.snapshot(0).remaining.whistle,8);
+  Object.assign(game.living('sheep')[0],{x:2,z:0});
   game.action(0,'shoot',game.living('sheep')[0].id);
   assert.equal(game.snapshot(0).remaining.shoot,13);
   game.time=16;
+  Object.assign(game.characters.get(1),{x:0,z:2});
   game.action(0,'shoot',game.characters.get(1).id);
   assert.equal(game.snapshot(0).remaining.shoot,7);
   const wolf=game.characters.get(2);
